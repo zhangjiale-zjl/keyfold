@@ -1,12 +1,19 @@
-<p align="center"><img src="src/extension/icons/128.png" width="76" alt="Keyfold"></p>
+<p align="center">
+  <img src="src/extension/icons/128.png" width="76" alt="Keyfold">
+</p>
 
-# Keyfold
+<p align="center"><strong>Keyfold</strong>：一款轻巧的离线保险箱，在本机加密保管你的密码与 API 密钥。</p>
 
-一款 Windows x64 原生本地密钥库。用一个唯一键名保存一段密码、API 密钥、访问令牌或私密文本。按 `Ctrl+K` 搜索，按 `Enter` 复制。所有条目保存在当前用户的加密文件中。
+---
 
-桌面端使用 Rust 和 Win32，可独立离线运行。可选的 Chrome 和 Edge 扩展在你授权的 HTTPS 登录页上列出匹配的账号，选中后填充，由你提交。
-
-[下载 Windows x64](https://github.com/zhangjiale-zjl/keyfold/releases/latest) · [快速开始](#快速开始) · [后台运行](#后台运行) · [网页登录](docs/browser.md) · [屏幕保护](#屏幕保护) · [安全设计](docs/security.md) · [测试与性能](docs/verification.md) · [MIT 许可](LICENSE)
+<p align="center">
+  <a href="https://github.com/zhangjiale-zjl/keyfold/releases/latest"><img src="docs/assets/badges/download.svg" alt="下载 Windows x64"></a>
+  <a href="#快速开始"><img src="docs/assets/badges/start.svg" alt="快速开始"></a>
+  <a href="#本地存储与备份"><img src="docs/assets/badges/local.svg" alt="本地存储 · 不联网"></a>
+  <a href="#屏幕保护"><img src="docs/assets/badges/screen.svg" alt="屏幕保护"></a>
+  <a href="docs/security.md"><img src="docs/assets/badges/security.svg" alt="安全设计"></a>
+  <a href="LICENSE"><img src="docs/assets/badges/license.svg" alt="MIT 许可"></a>
+</p>
 
 ![Keyfold 主界面，内容均为虚构示例](docs/assets/vault.png)
 
@@ -43,17 +50,13 @@
 
 主密码框和值输入框停用窗口输入法关联，支持直接输入英文及粘贴 Unicode 文本。键名、登录账号、网站和备注支持中文输入法。主密码与隐藏的值禁止在输入框中复制。解锁后默认 5 分钟无操作自动锁定，复制的内容默认在 30 秒后尝试清理，均可在「设置」调整。
 
-## 后台运行
+### 后台运行
 
-「设置 → 关闭后在后台运行」默认开启。点击窗口右上角的 **×** 或按 `Alt+F4` 收进 Windows 系统托盘。关闭这个开关后，关闭窗口即退出程序。该设置不添加开机启动项。
+默认点击 **×** 将窗口收进系统托盘。**收起窗口不会立即锁库**，离开前请按 `Ctrl+L`。单击托盘图标可恢复窗口，右键可锁库或退出。更新前请按 `Ctrl+Q` 完全退出。
 
-- **恢复窗口**　单击托盘图标、再次运行 Keyfold，或点击浏览器扩展顶部的「打开桌面端」。找不到图标时请展开任务栏的隐藏图标。
-- **锁定密钥库**　右键托盘图标选择「锁定密钥库」。托盘驻留期间仍按空闲时间自动锁库。锁定前，已配对的浏览器仍可在授权网站上请求填充。最小化会立即锁库。
-- **完全退出**　右键托盘选择「退出 Keyfold」，或在主窗口按 `Ctrl+Q`。更新程序前请完全退出。遇到未保存的编辑时，程序会先请你确认。
+如需关窗即退出，可在「设置」中关掉「关闭后在后台运行」。Keyfold 不会添加开机启动项。
 
-![后台运行默认打开，防窥屏与防截屏默认关闭](docs/assets/settings.png)
-
-## 屏幕保护
+### 屏幕保护
 
 「设置 → 防窥屏与防截屏」默认关闭，远程访问时可保持关闭。点击开关会先试用 15 秒。仍能看到窗口时，点「保留开启」才会保存。按 `Esc`、切换到其他应用、锁库或等待倒计时结束，均会取消试用。开关只控制桌面窗口，密码和密钥仍默认以圆点显示。
 
@@ -61,13 +64,19 @@
 
 ## 网页登录
 
-在「密码」条目中同时填写「登录账号」和「登录网站」即可参与匹配。两栏都留空时只在桌面端使用。网站按协议、主机和端口精确匹配，多个网址用空格分隔。浏览器每个配置单独配对，每个网站单独启用。密钥库保持解锁时，用 `Alt+Tab` 切到浏览器，点击或用 `Tab` 进入登录框。选择账号后确认页面内容，再自行登录。
+可选的 [Chrome 和 Edge 扩展](docs/browser.md)需要配对和逐站授权。在「密码」条目中填写账号和 HTTPS 登录网址，点击网页输入框即可选择匹配的账号。两栏都留空时，密码仅供桌面端使用。
+
+**选中账号后，目标网页可以读取填入的内容。** 请先核对网址，再选择账号。扩展不会自动提交表单。
 
 ![已授权的测试网站弹出两个虚构账号](docs/assets/picker.png)
 
 [填写账号和网站](docs/assets/web-edit.png) · [连接指引](docs/assets/web-help.png) · [启用网站](docs/assets/grant.png) · [撤销连接](docs/assets/web-settings.png)
 
-## 数据和备份
+## 本地存储与备份
+
+**桌面端不联网。** 密钥库和备份保存在当前 Windows 用户的本地目录中，换机时请使用加密备份。
+
+Keyfold 使用 Argon2id 从主密码派生密钥，用 XChaCha20-Poly1305 加密并校验密钥库和备份。主密码不会写入库文件。
 
 **已有密钥库时，建议先在「设置」点「立即备份」。** Keyfold 可读格式 1 和 2。解锁和备份保留原文件格式。保存条目或配对浏览器会以格式 2 写入主库。
 

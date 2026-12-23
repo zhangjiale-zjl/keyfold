@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="82" height="20" viewBox="0 0 82 20" role="img" aria-label="安全设计">
+  <title>安全设计</title>
+  <defs>
+    <clipPath id="outline"><rect width="82" height="20" rx="3"/></clipPath>
+    <linearGradient id="shine" x2="0" y2="100%">
+      <stop stop-color="#fff" stop-opacity=".11"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".07"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#outline)">
+    <rect width="82" height="20" fill="#555"/>
+    <rect x="30" width="52" height="20" fill="#7151b6"/>
+    <rect width="82" height="20" fill="url(#shine)"/>
+  </g>
+  <g fill="white" text-anchor="middle" font-family="Verdana, Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" aria-hidden="true">
+    <g fill="#000" opacity=".32">
+      <text x="15" y="15">文档</text>
+      <text x="56" y="15">安全设计</text>
+    </g>
+    <text x="15" y="14">文档</text>
+    <text x="56" y="14">安全设计</text>
+  </g>
+</svg>
