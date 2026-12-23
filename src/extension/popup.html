@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Keyfold · 网页登录</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32">
+          <path fill="white" d="M3 6 12 1v24l-9 5z" />
+          <path fill="#9badff" d="M12 12 22 2h10L16 19l-4 3z" />
+          <path fill="#627eff" d="M12 12 31 30H20L12 22z" />
+        </svg>
+      </div>
+      <strong>Keyfold</strong>
+      <span id="state">正在连接</span>
+      <button type="button" id="refresh" aria-label="刷新连接" title="刷新连接">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M4 9a8.5 8.5 0 1 1 .6 7" /></svg>
+      </button>
+    </header>
+    <main aria-live="polite">
+      <p class="eyebrow" id="category">网页登录</p>
+      <h1 id="title">正在检查本机密钥库</h1>
+      <p id="message">正在连接 Keyfold 桌面端。</p>
+      <section id="pair" hidden><span>连接码</span><code id="code"></code></section>
+      <button id="primary" type="button" hidden></button>
+      <button id="remove" type="button" hidden>停用此网站</button>
+    </main>
+    <footer>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2 21 6v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6" />
+      </svg>
+      <span>本机加密</span><i></i><span>选中后填充</span><i></i><span>手动提交</span>
+    </footer>
+  </body>
+</html>

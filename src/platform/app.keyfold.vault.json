@@ -1,0 +1,9 @@
+{
+  "name": "app.keyfold.vault",
+  "description": "Keyfold local sign-in assistant",
+  "path": "Keyfold.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://dghbgahlgcmklleckcfclafjhefkmddd/"
+  ]
+}
