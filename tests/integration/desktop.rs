@@ -158,6 +158,69 @@ const CTRL: Modifiers = Modifiers { control: true, shift: false };
 const PLAIN: Modifiers = Modifiers { control: false, shift: false };
 
 #[test]
+fn background_by_default_wipes_inputs_preserves_idle_lock_and_has_explicit_exit() {
+    let profile = Profile::new();
+    let mut app = App::new(profile.vault(), CLOCK).unwrap();
+    assert!(app.runs_in_background());
+    app.insert(PASSWORD, CLOCK);
+    assert!(matches!(app.act(Action::Close, CLOCK), Effect::Background));
+    assert!(app.text(Field::Master).is_empty());
+    assert_eq!(app.field(), Some(Field::Master));
+    assert!(matches!(key(&mut app, &Frame::default(), VK_Q, CTRL, CLOCK), Effect::Close));
+    for field in [Field::Master, Field::Confirm] {
+        app.focus_field(field);
+        app.insert(PASSWORD, CLOCK);
+    }
+    app.act(Action::Submit, CLOCK);
+    app.act(Action::New, CLOCK);
+    app.insert(KEY, CLOCK);
+    app.focus_field(Field::Value);
+    app.insert(VALUE, CLOCK);
+    app.act(Action::Show(Field::Value), CLOCK);
+    assert!(matches!(app.act(Action::Close, CLOCK), Effect::None));
+    assert_eq!(app.dialog, Dialog::Discard);
+    assert_eq!(app.focus, Some(Action::Cancel));
+    app.act(Action::Cancel, CLOCK);
+    assert_eq!(app.text(Field::Value), VALUE);
+    app.act(Action::Close, CLOCK);
+    assert!(matches!(app.act(Action::Submit, CLOCK), Effect::Background));
+    assert!(app.text(Field::Value).is_empty());
+    assert!(app.shown.is_none() && app.revealed.is_none() && !app.active);
+    assert!(app.vault().is_open());
+    app.tick(CLOCK + DEFAULT_TIMEOUT - 1);
+    assert!(app.vault().is_open());
+    assert!(app.tick(CLOCK + DEFAULT_TIMEOUT).1);
+    assert!(!app.vault().is_open());
+    assert!(matches!(app.act(Action::Quit, CLOCK), Effect::Close));
+}
+
+#[test]
+fn background_preference_survives_restart_without_rewriting_vault() {
+    let profile = Profile::new();
+    let mut vault = profile.vault();
+    vault.create(PASSWORD).unwrap();
+    let file = vault.directory().join(keyfold::vault::VAULT_FILE);
+    let snapshot = fs::read(&file).unwrap();
+    let mut app = App::new(vault, CLOCK).unwrap();
+    app.act(Action::Settings, CLOCK);
+    app.act(Action::ToggleBackground, CLOCK);
+    assert!(!app.runs_in_background());
+    assert!(matches!(app.act(Action::Close, CLOCK), Effect::Close));
+    drop(app);
+    let mut app = App::new(profile.vault(), CLOCK).unwrap();
+    assert!(!app.runs_in_background());
+    assert!(matches!(app.act(Action::Close, CLOCK), Effect::Close));
+    app.insert(PASSWORD, CLOCK);
+    app.act(Action::Submit, CLOCK);
+    app.act(Action::Settings, CLOCK);
+    app.act(Action::ToggleBackground, CLOCK);
+    assert!(app.runs_in_background());
+    drop(app);
+    assert!(App::new(profile.vault(), CLOCK).unwrap().runs_in_background());
+    assert!(fs::read(file).unwrap() == snapshot);
+}
+
+#[test]
 fn protection_requires_explicit_confirmation_and_is_local_to_the_device() {
     let _graphics = Graphics::start().unwrap();
     let profile = Profile::new();

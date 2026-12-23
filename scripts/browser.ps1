@@ -7,7 +7,11 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $Base = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-$Package = Join-Path $Base 'dist'
+$Package = if (Test-Path -LiteralPath (Join-Path $Base 'Cargo.toml') -PathType Leaf) {
+    Join-Path $Base 'dist'
+} else {
+    $Base
+}
 $Name = 'app.keyfold.vault'
 $Manifest = Join-Path $Package "$Name.json"
 $Binary = Join-Path $Package 'Keyfold.exe'
@@ -42,8 +46,8 @@ foreach ($Item in $Entries.GetEnumerator()) {
         $Current = $Key.GetValue('')
         $Key.Close()
     }
-    if ($Current -and $Current -ne $Manifest) {
-        Write-Error "A different native host is registered for $($Item.Key). No existing value was overwritten."
+    if ($Action -ne 'Status' -and $Current -and $Current -ne $Manifest) {
+        Write-Error "Another Keyfold folder is registered for $($Item.Key). Run scripts\browser.ps1 -Action Remove in that folder first. No existing value was overwritten."
     }
 }
 
@@ -64,12 +68,20 @@ foreach ($Item in $Entries.GetEnumerator()) {
     }
     $Check = $Hive.OpenSubKey($Item.Value)
     $Ready = $false
+    $OtherInstallation = $false
     if ($Check) {
-        $Ready = $Check.GetValue('') -eq $Manifest
+        $Value = $Check.GetValue('')
+        $Ready = $Value -eq $Manifest
+        $OtherInstallation = [bool]$Value -and -not $Ready
         $Check.Close()
     }
     if (($Action -eq 'Install' -and -not $Ready) -or ($Action -eq 'Remove' -and $Ready)) {
         Write-Error "Native messaging registration check failed for $($Item.Key)."
     }
-    [pscustomobject]@{ Browser = $Item.Key; Registered = $Ready; Extension = $Extension }
+    [pscustomobject]@{
+        Browser = $Item.Key
+        Registered = $Ready
+        OtherInstallation = $OtherInstallation
+        Extension = $Extension
+    }
 }

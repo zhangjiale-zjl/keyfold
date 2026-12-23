@@ -1,0 +1,44 @@
+Keyfold · Windows x64
+https://github.com/zhangjiale-zjl/keyfold
+
+开始使用
+  请先完整解压 ZIP，将整个文件夹放在可信的本地目录，双击 Keyfold.exe。
+  首次使用请设置至少 12 个字符的独立长主密码。主密码无法重置，请妥善保管。
+  设置中的「立即备份」可生成加密快照，建议另存到独立的离线介质。
+  加密库和备份保存在 %LOCALAPPDATA%\Keyfold，与程序所在目录分开。
+
+后台运行
+  默认点关闭按钮或按 Alt+F4 会收进系统托盘，已解锁的库仍按空闲时间锁定。
+  单击托盘图标或再次启动可恢复窗口。右键托盘图标可锁库或退出。
+  按 Ctrl+Q 完全退出。可在「设置 → 关闭后在后台运行」关闭托盘驻留。
+  离开电脑前按 Ctrl+L 锁库。最小化也会锁库。锁定时会清空未保存的草稿。
+
+日常操作
+  Ctrl+N 新建条目，Ctrl+E 编辑，Ctrl+S 保存。
+  Ctrl+K 搜索，方向键选择，Enter 复制所选条目的值。
+  密码和密钥默认以圆点显示，点眼睛可临时查看明文。
+  防窥屏与防截屏默认关闭，远程访问或录屏时请留意窗口和剪贴板隐私。
+
+可选的 Chrome / Edge 登录助手
+  如果已在其他目录注册过 Keyfold，请先在原目录移除注册，再从新位置安装。
+  在解压后的文件夹打开 PowerShell，注册当前用户的本机通信组件。
+  .\scripts\browser.ps1 -Action Install -Browser Both
+
+  在 chrome://extensions 或 edge://extensions 打开开发者模式，
+  点击「加载已解压的扩展」，选择当前目录下的 extension 文件夹。
+  打开扩展，核对桌面端和浏览器显示的连接码，确认一致后允许连接。
+  在「密码」条目中同时填写登录账号和 HTTPS 登录网站。
+  在登录网站的扩展菜单点「为此网站启用」。点击登录框，选中账号后填充。
+  扩展不会自动提交表单，也不会自动保存你手动输入的密码。
+
+  如要移动或卸载，请先在原目录执行下面的命令，再到浏览器移除扩展。
+  .\scripts\browser.ps1 -Action Remove -Browser Both
+
+校验与安全
+  请从官方 GitHub Release 下载安装包并核对 ZIP 的 SHA-256。
+  在解压目录执行 Get-FileHash .\Keyfold.exe -Algorithm SHA256，
+  可与同目录的 Keyfold.exe.sha256 核对。程序未进行代码签名，尚未通过独立安全审计。
+  请勿将真实凭据、密钥库、备份或配对令牌发到公开 Issue。
+  https://github.com/zhangjiale-zjl/keyfold/security/advisories/new
+
+本项目采用 MIT 许可证。第三方许可和版权信息见 notices 目录。

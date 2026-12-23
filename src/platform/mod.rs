@@ -5,6 +5,7 @@ mod host;
 mod input;
 mod native;
 pub mod transfer;
+pub mod tray;
 
 use crate::{
     ui::{
@@ -45,6 +46,10 @@ unsafe extern "system" fn proc(window: HWND, message: u32, w: WPARAM, l: LPARAM)
     // synchronous messages. No references to them survive message dispatch.
     unsafe {
         match message {
+            tray::SHOW_MENU => {
+                tray::menu(window);
+                return 0;
+            }
             WM_NCCALCSIZE => return 0,
             WM_ERASEBKGND => return 1,
             WM_GETMINMAXINFO if l != 0 => {
@@ -135,17 +140,19 @@ fn create() -> Option<HWND> {
 }
 
 fn activate_existing() -> bool {
-    // SAFETY: only activate a top-level window with our registered class.
+    // SAFETY: a second launch asks the original process to restore itself.
+    // It owns both the HWND and the tray icon, even while hidden.
     unsafe {
         let window = FindWindowW(CLASS, TITLE);
         if window.is_null() {
             return false;
         }
-        if IsIconic(window) != 0 {
-            ShowWindowAsync(window, SW_RESTORE);
+        let mut pid = 0;
+        if GetWindowThreadProcessId(window, &mut pid) == 0 {
+            return false;
         }
-        SetForegroundWindow(window);
-        true
+        AllowSetForegroundWindow(pid);
+        PostMessageW(window, tray::RESTORE, 0, 0) != 0
     }
 }
 

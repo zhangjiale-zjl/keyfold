@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Keyfold · 本地登录助手",
   "description": "在你授权的 HTTPS 登录页中查看本地账号，选中后填充。密码只保存在 Keyfold 桌面端。",
-  "version": "1.2.0",
+  "version": "0.0.1",
   "minimum_chrome_version": "128",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAyzCM3TrCXTQEywQRO61EwqAnZWD0+6lm3hAIexoHfAlB9LFbFYctnYeh3ldEkh+4zXR7jMfYR4NDWBHZWys2h94FQCcr9LKQGAbRQEirLtz3Xy2H94KtZS5eFLfiI4C9bZSbKk/1LIKEGvkvU+i1Jv6s34hksSxW49tmfLES3HelG0cxpnhNxx8QNdznap4hYlUf9FKHZumrfZ+rbhQAH+F8D9QTsf8EALTAnB5i27Or+E7KNEZ72riSBth2CWXicymckZNpLCkZba/2pgbhqCuzf7rGlZSGqizsFgTPosm0Gdr9T9+DEnWPrZbxh7QgG5WLsCT9lOKinRedv18pZQIDAQAB",
   "icons": {

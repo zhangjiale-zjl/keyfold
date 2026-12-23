@@ -280,7 +280,13 @@ impl View<'_> {
                 self.c.fill(area, if close { CLOSE } else { RULE });
             }
             icon.at(self.c, area, SIZE, if close && hover { WHITE } else { TEXT });
-            self.hit(action, area, "");
+            let hint = match action {
+                Action::Close if self.app.runs_in_background() => "关闭到托盘 · Ctrl+Q 退出",
+                Action::Close => "退出 Keyfold",
+                Action::Minimize => "最小化并锁定",
+                _ => "",
+            };
+            self.hit(action, area, hint);
         }
     }
 

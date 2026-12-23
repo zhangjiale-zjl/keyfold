@@ -10,6 +10,7 @@
 *.tmp
 *.lockfile
 screen-protection.enabled
+exit-on-close.enabled
 *.pem
 *.p12
 *.pfx

@@ -78,7 +78,7 @@ header span {
 #state[data-status="pending"]::before {
   background: #ffc576;
 }
-#refresh {
+header button {
   display: grid;
   place-items: center;
   background: transparent;
@@ -86,7 +86,7 @@ header span {
   height: 30px;
   color: white;
 }
-#refresh:hover {
+header button:hover {
   background: #ffffff1f;
 }
 button svg,

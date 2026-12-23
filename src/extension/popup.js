@@ -8,6 +8,7 @@ const message = byId("message");
 const primary = byId("primary");
 const remove = byId("remove");
 const pair = byId("pair");
+const desktop = byId("desktop");
 const refresh = byId("refresh");
 const send = (action) => chrome.runtime.sendMessage({ action });
 const statuses = {
@@ -33,6 +34,7 @@ function failed() {
 }
 
 function task(run) {
+  desktop.disabled = true;
   primary.disabled = true;
   remove.disabled = true;
   refresh.disabled = true;
@@ -40,16 +42,27 @@ function task(run) {
     .then(run)
     .then(
       () => {
+        desktop.disabled = false;
         primary.disabled = false;
         remove.disabled = false;
         refresh.disabled = false;
       },
       () => {
         failed();
+        desktop.disabled = false;
         refresh.disabled = false;
         remove.disabled = false;
       },
     );
+}
+
+async function openDesktop() {
+  const response = await send("open");
+  if (!["locked", "opened"].includes(response.status)) {
+    failed();
+    return;
+  }
+  window.close();
 }
 
 function action(label, run) {
@@ -110,14 +123,7 @@ async function render() {
   if (info.status === "locked" || info.status === "offline") {
     heading.textContent = info.status === "locked" ? "密钥库已锁定" : "打开本机密钥库";
     message.textContent = "请在 Keyfold 桌面窗口中解锁，再回到这个网站。扩展不会询问主密码。";
-    action("打开 Keyfold", async () => {
-      const response = await send("open");
-      if (!["locked", "opened"].includes(response.status)) {
-        failed();
-        return;
-      }
-      window.close();
-    });
+    action("打开 Keyfold", openDesktop);
     return;
   }
   if (info.status === "unpaired" || info.status === "pending") {
@@ -158,5 +164,6 @@ async function render() {
   }
 }
 
+desktop.onclick = () => task(openDesktop);
 refresh.onclick = () => task(render);
 void task(render);

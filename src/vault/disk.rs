@@ -26,7 +26,20 @@ use windows_sys::Win32::System::WindowsProgramming::DRIVE_FIXED;
 pub const VAULT_FILE: &str = "vault.kfv";
 pub const BACKUPS: &str = "Backups";
 const LEASE_FILE: &str = "session.lockfile";
-const CAPTURE_MARKER: &str = "screen-protection.enabled";
+#[derive(Clone, Copy)]
+pub(crate) enum DeviceFlag {
+    ScreenProtection,
+    ExitOnClose,
+}
+
+impl DeviceFlag {
+    fn filename(self) -> &'static str {
+        match self {
+            Self::ScreenProtection => "screen-protection.enabled",
+            Self::ExitOnClose => "exit-on-close.enabled",
+        }
+    }
+}
 const BACKUP_EXTENSION: &str = "kfb";
 const RANDOM_SUFFIX: usize = 8;
 
@@ -228,11 +241,10 @@ impl Disk {
         }
     }
 
-    // A machine-local, empty opt-in flag is available before unlock. Restoring
-    // a backup on another computer must never make its window disappear.
-    pub fn screen_protection(&self) -> Result<bool> {
+    // Empty device preferences work before unlock and never follow a backup.
+    pub fn flag(&self, flag: DeviceFlag) -> Result<bool> {
         check_dir(&self.dir)?;
-        match fs::symlink_metadata(self.dir.join(CAPTURE_MARKER)) {
+        match fs::symlink_metadata(self.dir.join(flag.filename())) {
             Ok(meta)
                 if meta.is_file()
                     && meta.len() == 0
@@ -246,11 +258,11 @@ impl Disk {
         }
     }
 
-    pub fn set_screen_protection(&self, enabled: bool) -> Result<()> {
-        if self.screen_protection()? == enabled {
+    pub fn set_flag(&self, flag: DeviceFlag, enabled: bool) -> Result<()> {
+        if self.flag(flag)? == enabled {
             return Ok(());
         }
-        let path = self.dir.join(CAPTURE_MARKER);
+        let path = self.dir.join(flag.filename());
         if enabled { write_atomic(&path, &[], false) } else { fs::remove_file(path).map_err(Into::into) }
     }
 

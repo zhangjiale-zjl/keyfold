@@ -5,6 +5,7 @@ mod disk;
 mod login;
 mod model;
 
+pub(crate) use disk::DeviceFlag;
 pub use disk::{BACKUPS, Backup, VAULT_FILE};
 pub use login::*;
 pub use model::*;
@@ -104,13 +105,13 @@ impl Vault {
         self.disk.exists()
     }
 
-    pub(crate) fn screen_protection(&self) -> Result<bool> {
-        self.disk.screen_protection()
+    pub(crate) fn device_flag(&self, flag: DeviceFlag) -> Result<bool> {
+        self.disk.flag(flag)
     }
 
-    pub(crate) fn set_screen_protection(&self, enabled: bool) -> Result<()> {
+    pub(crate) fn set_device_flag(&self, flag: DeviceFlag, enabled: bool) -> Result<()> {
         self.session()?;
-        self.disk.set_screen_protection(enabled)
+        self.disk.set_flag(flag, enabled)
     }
 
     pub fn is_open(&self) -> bool {

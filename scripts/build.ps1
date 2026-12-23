@@ -124,9 +124,17 @@ $Extension = Join-Path $Dist 'extension'
 $Icons = Join-Path $Extension 'icons'
 New-Item -Path $Icons -ItemType Directory -Force | Out-Null
 $Descriptor = Get-Content -LiteralPath (Join-Path $ExtensionSource 'manifest.json') -Encoding UTF8 -Raw | ConvertFrom-Json
-if ($Descriptor.host_permissions -or $Descriptor.content_scripts -or
-    $Descriptor.version -ne (Get-Item -LiteralPath $Exe).VersionInfo.ProductVersion) {
-    Stop-KeyfoldBuild 'The extension must match the desktop version and require opt-in site access.'
+$Metadata = & cargo metadata --offline --locked --format-version 1 --no-deps | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$Version = ($Metadata.packages | Where-Object { $_.name -eq 'keyfold' }).version
+$Manifest = [xml](Get-Content -LiteralPath (Join-Path $Project 'src\platform\keyfold.manifest') -Raw -Encoding UTF8)
+$VersionInfo = (Get-Item -LiteralPath $Exe).VersionInfo
+if (-not $Version -or $Descriptor.version -ne $Version -or $VersionInfo.ProductVersion -ne $Version -or
+    $VersionInfo.FileVersion -ne $Version -or $Manifest.assembly.assemblyIdentity.version -ne "$Version.0") {
+    Stop-KeyfoldBuild 'Cargo, Windows and extension versions must match.'
+}
+if ($Descriptor.host_permissions -or $Descriptor.content_scripts) {
+    Stop-KeyfoldBuild 'The extension must require opt-in site access.'
 }
 $Files = @('manifest.json', 'worker.js', 'sites.js', 'login.js', 'popup.html', 'popup.css', 'popup.js')
 foreach ($File in $Files) {

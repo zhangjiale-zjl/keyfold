@@ -2,10 +2,12 @@
 //! issue global keystrokes, attach to the input desktop, or use its clipboard.
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
+#[path = "../fixtures/tray.rs"]
+mod tray_shell;
 
 use fixtures::*;
 use keyfold::{
-    platform::CLASS,
+    platform::{CLASS, tray},
     ui::{
         state::PROTECTION_PREVIEW_MS,
         view::{MIN_HEIGHT, MIN_WIDTH, NARROW, RAIL, RAIL_COMPACT},
@@ -51,6 +53,8 @@ enum Target {
     Star,
     Settings,
     Protection,
+    Background,
+    WindowClose,
     KeepProtection,
 }
 
@@ -156,14 +160,17 @@ impl Station {
     }
 
     fn launch(&self, profile: &Profile) -> Client {
-        if std::env::var("KEYFOLD_TEST_PACKAGE").as_deref() == Ok("1") {
-            let packaged = Path::new(env!("CARGO_MANIFEST_DIR")).join("dist/Keyfold.exe");
-            return self.launch_from(profile, &packaged);
-        }
-        self.launch_from(profile, Path::new(TEST_EXE))
+        self.launch_from(profile, &self.executable())
     }
 
-    fn launch_from(&self, profile: &Profile, executable: &Path) -> Client {
+    fn executable(&self) -> std::path::PathBuf {
+        if std::env::var("KEYFOLD_TEST_PACKAGE").as_deref() == Ok("1") {
+            return Path::new(env!("CARGO_MANIFEST_DIR")).join("dist/Keyfold.exe");
+        }
+        Path::new(TEST_EXE).to_owned()
+    }
+
+    fn spawn(&self, profile: &Profile, executable: &Path) -> (Client, Instant) {
         self.verify();
         let mut name = wide(&self.name);
         let startup = STARTUPINFOW {
@@ -194,9 +201,16 @@ impl Station {
                 io::Error::last_os_error()
             );
             CloseHandle(process.hThread);
-            let mut client =
-                Client { process: process.hProcess, window: null_mut(), start_ms: 0., scale: 1. };
-            assert_eq!(WaitForInputIdle(process.hProcess, WAIT), 0, "process did not become interactive");
+            (Client { process: process.hProcess, window: null_mut(), start_ms: 0., scale: 1. }, start)
+        }
+    }
+
+    fn launch_from(&self, profile: &Profile, executable: &Path) -> Client {
+        let (mut client, start) = self.spawn(profile, executable);
+        unsafe {
+            let pid = GetProcessId(client.process);
+            assert_ne!(pid, 0);
+            assert_eq!(WaitForInputIdle(client.process, WAIT), 0, "process did not become interactive");
             struct Query {
                 pid: u32,
                 window: HWND,
@@ -219,7 +233,7 @@ impl Station {
                 }
             }
             loop {
-                let mut query = Query { pid: process.dwProcessId, window: null_mut(), classes: Vec::new() };
+                let mut query = Query { pid, window: null_mut(), classes: Vec::new() };
                 EnumDesktopWindows(self.desktop, Some(lookup), (&mut query as *mut Query) as LPARAM);
                 if !query.window.is_null() {
                     client.window = query.window;
@@ -308,6 +322,15 @@ impl Client {
         self.send(WM_PAINT, 0, 0);
     }
 
+    fn wait_visible(&self, visible: bool) {
+        let start = Instant::now();
+        while (unsafe { IsWindowVisible(self.window) } != 0) != visible {
+            assert!(start.elapsed() < Duration::from_millis(WAIT.into()), "visible={visible}");
+            thread::sleep(POLL);
+        }
+        assert_eq!(unsafe { WaitForSingleObject(self.process, 0) }, WAIT_TIMEOUT);
+    }
+
     fn click(&self, target: Target) {
         // Points are relative to the right edge or center, matching the window's
         // anchoring at different monitor sizes. Keep these independent of hit testing.
@@ -325,7 +348,10 @@ impl Client {
         const NAV_X: f32 = 38.;
         const NAV_BOTTOM: f32 = 88.;
         const PROTECTION_X: f32 = 312.;
-        const PROTECTION_Y: f32 = 0.515;
+        const PROTECTION_Y: f32 = 0.47;
+        const BACKGROUND_Y: f32 = 0.56;
+        const CLOSE_RIGHT: f32 = 22.;
+        const CLOSE_TOP: f32 = 18.;
         const KEEP_X: f32 = 165.;
         const KEEP_Y: f32 = 67.;
         let mut r = RECT::default();
@@ -339,10 +365,12 @@ impl Client {
                 (w * HALF + SAVE_X, h * HALF + (h - WINDOW_PADDING).min(EDIT_HEIGHT) * HALF - SAVE_BOTTOM)
             }
             Target::Star => (w - STAR_RIGHT, STAR_Y),
+            Target::WindowClose => (w - CLOSE_RIGHT, CLOSE_TOP),
             Target::Settings => (NAV_X, h - NAV_BOTTOM),
-            Target::Protection => {
+            Target::Protection | Target::Background => {
                 let rail = if w < NARROW { RAIL_COMPACT } else { RAIL };
-                ((w + rail) * HALF + PROTECTION_X, h * PROTECTION_Y)
+                let y = if matches!(target, Target::Protection) { PROTECTION_Y } else { BACKGROUND_Y };
+                ((w + rail) * HALF + PROTECTION_X, h * y)
             }
             Target::KeepProtection => (w * HALF + KEEP_X, h * HALF + KEEP_Y),
         };
@@ -389,7 +417,11 @@ impl Client {
     }
 
     fn close(&self) {
-        self.send(WM_CLOSE, 0, 0);
+        self.send(WM_SYSCOMMAND, tray::EXIT_ID, 0);
+        self.assert_exited();
+    }
+
+    fn assert_exited(&self) {
         unsafe {
             assert_eq!(WaitForSingleObject(self.process, WAIT), WAIT_OBJECT_0);
             let mut exit = u32::MAX;
@@ -410,6 +442,82 @@ impl Drop for Client {
             CloseHandle(self.process);
         }
     }
+}
+
+#[test]
+fn tray_resident_lock_relaunch_and_explicit_exit() {
+    let station = Station::new();
+    let shell = tray_shell::Shell::start(station.desktop);
+    let profile = Profile::new();
+    let mut vault = profile.vault();
+    vault.create(PASSWORD).unwrap();
+    vault.save(None, draft()).unwrap();
+    let path = vault.directory().join(VAULT_FILE);
+    drop(vault);
+    let client = station.launch(&profile);
+    client.type_text(PASSWORD);
+    client.enter();
+    client.redraw();
+    let before = fs::read(&path).unwrap();
+    client.click(Target::WindowClose);
+    client.wait_visible(false);
+    thread::sleep(IDLE_INTERVAL);
+    client.memory("tray-idle");
+    let initial = shell.calls();
+    assert!(initial > 0);
+    let restart = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) };
+    assert_ne!(restart, 0);
+    client.send(restart, 0, 0);
+    assert!(shell.calls() > initial);
+    client.wait_visible(false);
+    let icon_id = 1isize << SHIFT;
+    client.send(tray::CALLBACK, 0, icon_id | WM_LBUTTONUP as isize);
+    client.wait_visible(true);
+    client.redraw();
+    client.click(Target::Star);
+    let after = fs::read(&path).unwrap();
+    assert!(before != after, "unlocked session should survive a tray round trip");
+    client.send(WM_CLOSE, 0, 0);
+    client.wait_visible(false);
+    client.send(WM_COMMAND, tray::LOCK_ID, 0);
+    client.wait_visible(false);
+    let (second, _) = station.spawn(&profile, &station.executable());
+    second.assert_exited();
+    client.wait_visible(true);
+    client.redraw();
+    client.click(Target::Star);
+    assert!(fs::read(&path).unwrap() == after, "restoring a locked vault must not unlock it");
+    client.send(WM_CLOSE, 0, 0);
+    client.wait_visible(false);
+    client.send(WM_COMMAND, tray::EXIT_ID, 0);
+    client.assert_exited();
+    drop(profile.vault());
+    println!("tray: hide, taskbar restart, click restore, lock, single-instance relaunch, exit passed");
+}
+
+#[test]
+fn close_without_tray_and_background_opt_out() {
+    let station = Station::new();
+    let profile = Profile::new();
+    let mut vault = profile.vault();
+    vault.create(PASSWORD).unwrap();
+    drop(vault);
+    let client = station.launch(&profile);
+    client.send(WM_CLOSE, 0, 0);
+    client.wait_visible(true);
+    assert_ne!(unsafe { IsIconic(client.window) }, 0);
+    client.send(tray::RESTORE, 0, 0);
+    assert_eq!(unsafe { IsIconic(client.window) }, 0);
+    client.type_text(PASSWORD);
+    client.enter();
+    client.redraw();
+    client.click(Target::Settings);
+    client.click(Target::Background);
+    client.send(WM_CLOSE, 0, 0);
+    client.assert_exited();
+    let client = station.launch(&profile);
+    client.send(WM_CLOSE, 0, 0);
+    client.assert_exited();
 }
 
 #[test]
@@ -746,13 +854,19 @@ mod browser_fixture {
             let mut belongs = 0;
             assert_ne!(IsProcessInJob(process.as_raw_handle(), job.as_raw_handle(), &mut belongs), 0);
             assert_ne!(belongs, 0);
-            assert_ne!(PostMessageW(window, WM_CLOSE, 0, 0), 0);
+            assert_ne!(PostMessageW(window, WM_SYSCOMMAND, tray::EXIT_ID, 0), 0);
             assert_eq!(WaitForSingleObject(process.as_raw_handle(), WAIT), WAIT_OBJECT_0);
         }
     }
 
     fn control(client: &Client, name: &str) {
         match name {
+            "background" => {
+                client.send(WM_CLOSE, 0, 0);
+                client.wait_visible(false);
+            }
+            "hidden" => client.wait_visible(false),
+            "visible" => client.wait_visible(true),
             "approve" => {
                 client.redraw();
                 let mut rect = RECT::default();
@@ -779,11 +893,12 @@ mod browser_fixture {
     #[test]
     fn browser_sign_in() {
         let station = Station::new();
+        let _shell = tray_shell::Shell::start(station.desktop);
         let profile = Profile::new();
         let client = web_app(&station, &profile);
         let (runner, job) = node(&station, &profile);
         let start = Instant::now();
-        let actions = ["approve", "lock", "unlock", "close", "finish"];
+        let actions = ["approve", "lock", "unlock", "close", "finish", "background", "hidden", "visible"];
         let mut approvals = 0;
         while unsafe { WaitForSingleObject(runner.process, POLL_MS) } != WAIT_OBJECT_0 {
             assert!(start.elapsed() < TIMEOUT, "browser test timed out");

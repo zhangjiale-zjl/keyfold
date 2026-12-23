@@ -2,6 +2,7 @@ use super::{
     clipboard::{self, Clipboard},
     geometry,
     input::{self, Input},
+    tray,
 };
 use crate::ui::{
     keys,
@@ -57,6 +58,7 @@ pub struct Host {
     consume_space: bool,
     waiting_to_exit: bool,
     capture_excluded: bool,
+    tray: tray::Tray,
 }
 
 impl Host {
@@ -77,6 +79,7 @@ impl Host {
             consume_space: false,
             waiting_to_exit: false,
             capture_excluded: false,
+            tray: tray::Tray::new(window),
         };
         host.sync_protection();
         host.sync_input();
@@ -278,6 +281,56 @@ impl Host {
         self.effect(effect, time);
     }
 
+    fn background(&mut self, time: u64) {
+        self.input.reset();
+        self.frame = Frame::default();
+        self.renderer = Renderer::default();
+        self.canvas = None;
+        if !self.registered {
+            self.secure(time);
+        }
+        if self.tray.add() {
+            // SAFETY: the icon has a working restore path before we hide.
+            unsafe {
+                ShowWindow(self.window, SW_HIDE);
+            }
+        } else {
+            self.fallback_minimize(time);
+        }
+    }
+
+    fn fallback_minimize(&mut self, time: u64) {
+        // Never leave an inaccessible background process when Explorer is
+        // unavailable. The taskbar remains a restore path when it returns.
+        self.secure(time);
+        unsafe {
+            ShowWindow(self.window, SW_SHOWMINNOACTIVE);
+        }
+    }
+
+    fn restore(&mut self, time: u64) {
+        self.tick(time);
+        if self.waiting_to_exit {
+            return;
+        }
+        self.tray.remove();
+        // SAFETY: restore on our window's UI thread, including a hidden
+        // maximized window. A restore never serves as an unlock operation.
+        unsafe {
+            if IsIconic(self.window) != 0 {
+                ShowWindow(self.window, SW_RESTORE);
+            } else if IsWindowVisible(self.window) == 0 {
+                ShowWindow(self.window, SW_SHOW);
+            }
+            self.app.maximized = IsZoomed(self.window) != 0;
+            SetForegroundWindow(self.window);
+            self.app.active = GetForegroundWindow() == self.window;
+        }
+        self.scale = geometry::scale(self.window);
+        self.sync_input();
+        self.invalidate();
+    }
+
     fn effect(&mut self, effect: Effect, time: u64) {
         self.app.show_hint = false;
         self.hover_since = time;
@@ -292,6 +345,7 @@ impl Host {
                     self.canvas = None;
                 }
             }
+            Effect::Background => self.background(time),
             Effect::Close => {
                 self.secure(time);
                 if self.clipboard.purge(self.window) || self.waiting_to_exit {
@@ -339,6 +393,7 @@ impl Host {
     }
 
     pub fn quit(&mut self) {
+        self.tray.remove();
         self.clipboard.purge(self.window);
     }
 
@@ -433,6 +488,22 @@ impl Host {
             self.app.toast = None;
         }
         match msg {
+            tray::CALLBACK => {
+                if let Some(event) = self.tray.event(w, l) {
+                    unsafe {
+                        PostMessageW(self.window, event, 0, 0);
+                    }
+                }
+            }
+            tray::RESTORE => self.restore(time),
+            WM_COMMAND if l == 0 && w == tray::OPEN_ID => self.restore(time),
+            WM_COMMAND if l == 0 && w == tray::LOCK_ID => self.secure(time),
+            WM_COMMAND | WM_SYSCOMMAND if w == tray::EXIT_ID => self.act(Action::Quit, time),
+            msg if self.tray.restarted(msg) => {
+                if !self.tray.reattach() {
+                    self.fallback_minimize(time);
+                }
+            }
             super::native::WM_BROWSER => {
                 self.tick(time);
                 if !self.waiting_to_exit
@@ -440,14 +511,7 @@ impl Host {
                         self.app.browser_request(request, now())
                     })
                 {
-                    self.sync_input();
-                    self.invalidate();
-                    unsafe {
-                        if IsIconic(self.window) != 0 {
-                            ShowWindowAsync(self.window, SW_RESTORE);
-                        }
-                        SetForegroundWindow(self.window);
-                    }
+                    self.restore(time);
                 }
             }
             WM_PAINT => self.paint(),
@@ -568,7 +632,9 @@ impl Host {
                 self.secure(time);
                 return Some(1);
             }
-            WM_CLOSE => self.act(Action::Close, time),
+            WM_CLOSE if self.waiting_to_exit => self.act(Action::Quit, time),
+            WM_CLOSE if unsafe { IsWindowVisible(self.window) } != 0 => self.act(Action::Close, time),
+            WM_CLOSE => {}
             _ => return None,
         }
         Some(0)

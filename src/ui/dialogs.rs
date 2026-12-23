@@ -450,10 +450,11 @@ impl View<'_> {
             ("编辑所选条目", "Ctrl E"),
             ("保存表单", "Ctrl Enter"),
             ("锁定密钥库", "Ctrl L"),
+            ("完全退出 Keyfold", "Ctrl Q"),
             ("取消或返回", "Esc"),
             ("查看快捷键", "F1"),
         ];
-        const STEP: f32 = 41.;
+        const STEP: f32 = 37.;
         const KEY_W: f32 = 98.;
         const CAP_H: f32 = 25.;
         for (i, (name, key)) in KEYS.iter().enumerate() {

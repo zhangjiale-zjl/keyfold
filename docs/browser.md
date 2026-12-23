@@ -6,10 +6,10 @@
 
 ## 首次连接
 
-先按[快速开始](../README.md#快速开始)完成构建。在项目根目录执行 `.\scripts\browser.ps1 -Action Install -Browser Both`，为当前 Windows 用户注册本机通信。已在相同目录注册过的电脑可直接使用。只使用一个浏览器时，将 `Both` 替换为 `Chrome` 或 `Edge`。
+按[快速开始](../README.md#快速开始)完整解压程序包或完成源码构建。在解压目录或源码项目根目录执行 `.\scripts\browser.ps1 -Action Install -Browser Both`，为当前 Windows 用户注册本机通信。已在相同目录注册过的电脑可直接使用。只使用一个浏览器时，将 `Both` 替换为 `Chrome` 或 `Edge`。
 
-1. 双击 `dist\Keyfold.exe`，创建或解锁本地密钥库。使用已有格式 1 的库时，建议先到「设置 → 立即备份」保留一份兼容快照。
-2. 在「设置 → 网页登录 → 如何连接」点「复制扩展目录」。目录为 `dist\extension`，里面直接包含 `manifest.json`。切换应用请用 `Alt+Tab`，最小化会锁库。
+1. 双击解压目录中的 `Keyfold.exe`（源码构建时位于 `dist\Keyfold.exe`），创建或解锁本地密钥库。使用已有格式 1 的库时，建议先到「设置 → 立即备份」保留一份兼容快照。
+2. 在「设置 → 网页登录 → 如何连接」点「复制扩展目录」。扩展目录是程序同级的 `extension`（源码构建时位于 `dist\extension`），其中直接包含 `manifest.json`。按 `Alt+Tab` 切换应用，或点击 × 收进托盘。最小化会锁库。
 3. 在浏览器地址栏打开 `chrome://extensions` 或 `edge://extensions`。打开「开发者模式」，点「加载已解压的扩展」或「加载解压缩的扩展」，选择刚才的目录。可将 Keyfold 固定到工具栏。详见 [Chrome 本地加载说明](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked) 和 [Edge 旁加载说明](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)。
 4. 打开工具栏的 Keyfold，记下 8 位连接码，点击「连接 Keyfold」。在桌面端核对号码，只有两端一致且由你主动发起时才点「允许连接」。确认时限 60 秒。浏览器弹出窗口收起后可再次打开查看状态。每个浏览器配置单独配对。
 5. 在桌面端新建或编辑「密码」条目。填好键名、密码、登录账号和登录网站，按 `Ctrl+S` 保存。
@@ -47,24 +47,26 @@
 
 ![已配对浏览器的桌面端设置](assets/web-settings.png)
 
+桌面窗口收进托盘后，已授权的网站仍可在锁库前使用登录助手。查询账号和填充不会弹出桌面窗口。点击扩展顶部的显示器图标「打开桌面端」可恢复窗口。锁定后仍需在桌面端输入主密码。
+
 更改主密码和恢复备份后均需重新配对。最多同时配对 8 个浏览器配置。浏览器不会延长桌面端的空闲解锁时间。
 
 ## 连接和排查
 
-当前 Windows 用户的 Chrome 和 Edge 通过本机通信清单找到 `dist\Keyfold.exe`。清单和程序要放在同一目录。首次在新电脑使用、检查注册或准备移动项目时，在项目根目录按需运行以下 PowerShell 命令。
+当前 Windows 用户的 Chrome 和 Edge 通过本机通信清单找到 `Keyfold.exe`。清单和程序要放在同一目录。首次在新电脑使用、检查注册或准备移动项目时，在解压目录或源码项目根目录按需运行以下 PowerShell 命令。
 
 ```powershell
 # 查询当前用户的注册状态
 .\scripts\browser.ps1 -Action Status -Browser Both
 
-# 注册当前 dist 目录。也可将 Both 换成 Chrome 或 Edge
+# 注册当前程序目录。也可将 Both 换成 Chrome 或 Edge
 .\scripts\browser.ps1 -Action Install -Browser Both
 
 # 移动项目或卸载前，从原位置执行
 .\scripts\browser.ps1 -Action Remove -Browser Both
 ```
 
-脚本仅管理当前用户的 `app.keyfold.vault` 注册项。移动项目时还要在浏览器移除原扩展，从新路径重新加载并核对配对状态。项目在原目录更新后，关闭旧的桌面端，重新运行程序，在扩展管理页点「重新加载」并刷新目标网页。
+脚本仅管理当前用户的 `app.keyfold.vault` 注册项。状态中 `Registered` 表示当前目录已注册，`OtherInstallation` 表示另一个目录已注册。换目录前先用 `Ctrl+Q` 完全退出，在原目录移除注册，再在新目录安装。浏览器中也要从新目录加载扩展并核对配对状态。原目录更新时请先完全退出，再替换程序文件，重新运行桌面端，在扩展管理页点「重新加载」并刷新目标网页。
 
 | 现象 | 检查方法 |
 | --- | --- |

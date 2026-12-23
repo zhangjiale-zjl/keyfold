@@ -74,6 +74,7 @@ pub enum Action {
     Minimize,
     Maximize,
     Close,
+    Quit,
     Filter(Filter),
     ClearSearch,
     Select(EntryId),
@@ -93,6 +94,7 @@ pub enum Action {
     Idle(u8),
     Clipboard(u8),
     ToggleProtection,
+    ToggleBackground,
     Password,
     CreateBackup,
     Backups,
@@ -118,6 +120,7 @@ pub enum Effect {
     Purge,
     Minimize,
     Maximize,
+    Background,
     Close,
 }
 
@@ -171,6 +174,7 @@ pub struct App {
     edit: DraftState,
     reveal_until: u64,
     protection_enabled: bool,
+    background_enabled: bool,
     preview_until: u64,
     pub preview_seconds: u64,
     activity: u64,
@@ -185,7 +189,8 @@ impl App {
         } else {
             Page::Create
         };
-        let protection_enabled = vault.screen_protection()?;
+        let protection_enabled = vault.device_flag(DeviceFlag::ScreenProtection)?;
+        let background_enabled = !vault.device_flag(DeviceFlag::ExitOnClose)?;
         let mut app = Self {
             vault,
             browser: crate::browser::Access::default(),
@@ -221,6 +226,7 @@ impl App {
             edit: DraftState::default(),
             reveal_until: 0,
             protection_enabled,
+            background_enabled,
             preview_until: 0,
             preview_seconds: 0,
             activity: now,
@@ -239,6 +245,10 @@ impl App {
 
     pub fn screen_protected(&self) -> bool {
         self.protection_enabled || self.dialog == Dialog::Protection
+    }
+
+    pub fn runs_in_background(&self) -> bool {
+        self.background_enabled
     }
 
     pub(crate) fn protection_failed(&mut self, active: bool, now: u64) {
@@ -599,15 +609,30 @@ impl App {
     }
 
     fn cancel(&mut self, action: Action, now: u64) -> Result<Effect> {
-        if self.dialog == Dialog::Edit && self.edit.dirty && matches!(action, Action::Cancel | Action::Close)
-        {
+        let closing = matches!(action, Action::Close | Action::Quit);
+        let confirm_discard = match self.dialog {
+            Dialog::Edit => closing || action == Action::Cancel,
+            Dialog::Discard | Dialog::Replace => closing,
+            _ => false,
+        };
+        if self.edit.dirty && confirm_discard {
             self.edit.pending = Some(action);
             self.show_dialog(Dialog::Discard, None);
             self.focus = Some(Action::Cancel);
             return Ok(Effect::None);
         }
         match action {
-            Action::Close => return Ok(Effect::Close),
+            Action::Close if self.background_enabled => {
+                // Never leave an unlocked editor, a master password or a
+                // confirmation dialog pending while the window is hidden.
+                self.clear_form();
+                self.deactivate();
+                if !self.vault.is_open() {
+                    self.focus_field(Field::Master);
+                }
+                return Ok(Effect::Background);
+            }
+            Action::Close | Action::Quit => return Ok(Effect::Close),
             Action::Minimize => return Ok(Effect::Minimize),
             Action::Lock => return Ok(self.lock(now)),
             _ => {}
@@ -738,7 +763,7 @@ impl App {
                 let confirmed = now < self.preview_until;
                 self.clear_form();
                 if confirmed {
-                    self.vault.set_screen_protection(true)?;
+                    self.vault.set_device_flag(DeviceFlag::ScreenProtection, true)?;
                     self.protection_enabled = true;
                     self.notify("防截屏已开启，远程画面可能隐藏窗口。", false, now);
                 } else {
@@ -765,7 +790,7 @@ impl App {
 impl App {
     fn apply(&mut self, action: Action, now: u64) -> Result<Effect> {
         match action {
-            Action::Cancel | Action::Close | Action::Minimize | Action::Lock => {
+            Action::Cancel | Action::Close | Action::Quit | Action::Minimize | Action::Lock => {
                 return self.cancel(action, now);
             }
             Action::Maximize => return Ok(Effect::Maximize),
@@ -902,7 +927,7 @@ impl App {
             }
             Action::ToggleProtection if self.page == Page::Settings && self.dialog == Dialog::None => {
                 if self.protection_enabled {
-                    self.vault.set_screen_protection(false)?;
+                    self.vault.set_device_flag(DeviceFlag::ScreenProtection, false)?;
                     self.protection_enabled = false;
                     self.notify("防截屏已关闭", false, now);
                 } else {
@@ -913,6 +938,16 @@ impl App {
                 }
             }
             Action::ToggleProtection => {}
+            Action::ToggleBackground => {
+                self.vault.set_device_flag(DeviceFlag::ExitOnClose, self.background_enabled)?;
+                self.background_enabled = !self.background_enabled;
+                let message = if self.background_enabled {
+                    "关闭窗口后驻留托盘，按 Ctrl+Q 完全退出。"
+                } else {
+                    "关闭窗口时将退出 Keyfold。"
+                };
+                self.notify(message, false, now);
+            }
             Action::Idle(idle_minutes) => {
                 self.vault.configure(Settings { idle_minutes, ..self.vault.settings() })?;
                 self.notify("自动锁定时间已保存", false, now);

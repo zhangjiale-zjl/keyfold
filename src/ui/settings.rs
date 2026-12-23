@@ -13,20 +13,19 @@ const HEADING_W: f32 = 150.;
 const BACK_WIDTH: f32 = 120.;
 const CONTENT_W: f32 = 704.;
 const SIDE_SAFE: f32 = 40.;
-const HEADER_RATIO: f32 = 0.18;
-const TOP: f32 = 110.;
-const BOTTOM: f32 = 28.;
+const HEADER_RATIO: f32 = 0.145;
+const TOP: f32 = 94.;
+const BOTTOM: f32 = 18.;
 const ROW_MAX: f32 = 100.;
-const ROW_COUNT: f32 = 7.;
-const ICON_BOX: f32 = 42.;
-const LABEL_H: f32 = 26.;
-const DESC_H: f32 = 24.;
+const ICON_BOX: f32 = 38.;
+const LABEL_H: f32 = 23.;
+const DESC_H: f32 = 21.;
 const OPTIONS_W: f32 = 244.;
 const SINGLE_W: f32 = 112.;
 const SECTION_WIDTH: f32 = 340.;
 const BACKUP_W: f32 = 108.;
 const SYMBOL_PAD: f32 = 16.;
-const COPY_LABEL_W: f32 = 200.;
+const QUIT_W: f32 = 142.;
 const ACTION_W: f32 = 222.;
 
 impl View<'_> {
@@ -44,13 +43,12 @@ impl View<'_> {
         let w = (b.w - SIDE_SAFE * BOTH).min(CONTENT_W);
         let left = b.cx() - w * HALF;
         let header_h = TOP.min((b.h - BOTTOM) * HEADER_RATIO);
-        let step = ((b.h - header_h - BOTTOM) / ROW_COUNT).min(ROW_MAX);
         let top = b.y + header_h;
         let title = rect(left, b.y + (header_h - HEADING) * HALF, SECTION_WIDTH, HEADING);
         Icon::Shield.draw(c, title.x + GAP, title.cy(), LARGE, TEAL);
         c.text("本地密钥库", title.offset(HEADING, 0.), SUBHEAD, INK, Align::Left);
-        let extra = rect(left + w - COPY_LABEL_W, title.y, COPY_LABEL_W, title.h);
-        c.text("仅本机  ·  加密存储", extra, SMALL, MUTED, Align::Right);
+        let quit = rect(left + w - QUIT_W, title.cy() - ACTION_H * HALF, QUIT_W, ACTION_H);
+        self.button(Action::Quit, quit, "退出 Keyfold", Some(Icon::Exit), Style::Secondary);
         let count = app.vault().clients().len();
         let link = if count == 0 {
             "在 Chrome 或 Edge 扩展中发起配对。".to_owned()
@@ -61,11 +59,13 @@ impl View<'_> {
             (Icon::Clock, "自动锁定", "无操作时锁定，最小化时立即锁定。"),
             (Icon::Copy, "清理剪贴板", "仅清除由 Keyfold 复制且未被替换的内容。"),
             (Icon::EyeOff, "防窥屏与防截屏", "开启后，远程画面和录屏可能看不到窗口。"),
+            (Icon::Tray, "关闭后在后台运行", "关闭窗口后驻留托盘，仍按空闲时间锁库。"),
             (Icon::Shield, "网页登录", link.as_str()),
             (Icon::Lock, "主密码", "更改后浏览器需重新配对，旧备份仍用原密码。"),
             (Icon::Backup, "加密备份", "将密钥库快照保存在本机。"),
             (Icon::Grid, "键盘快捷键", "快速搜索、复制、编辑和锁定。"),
         ];
+        let step = ((b.h - header_h - BOTTOM) / rows.len() as f32).min(ROW_MAX);
         for (i, (icon, label, desc)) in rows.into_iter().enumerate() {
             let row = rect(left, top + i as f32 * step, w, step);
             c.fill(rect(left, row.y, w, HAIR), RULE);
@@ -96,7 +96,8 @@ impl View<'_> {
                     );
                 }
                 Icon::Lock => self.button(Action::Password, single, "更改密码", None, Style::Secondary),
-                Icon::EyeOff => self.protection_switch(single),
+                Icon::EyeOff => self.setting_switch(single, Action::ToggleProtection, app.screen_protected()),
+                Icon::Tray => self.setting_switch(single, Action::ToggleBackground, app.runs_in_background()),
                 Icon::Shield if count == 0 => {
                     self.button(Action::BrowserHelp, single, "如何连接", None, Style::Secondary);
                 }
@@ -115,13 +116,11 @@ impl View<'_> {
         }
     }
 
-    fn protection_switch(&self, area: Rect) {
+    fn setting_switch(&self, area: Rect, action: Action, active: bool) {
         const TRACK_W: f32 = 44.;
         const TRACK_H: f32 = 24.;
         const KNOB_R: f32 = 9.;
         const OFF: Color = Color::rgb(0xa3aec4);
-        let active = self.app.screen_protected();
-        let action = Action::ToggleProtection;
         let track = rect(area.right() - TRACK_W, area.cy() - TRACK_H * HALF, TRACK_W, TRACK_H);
         let text = rect(area.x, area.y, area.w - TRACK_W - GAP, area.h);
         let color = match (active, self.hovered(action)) {

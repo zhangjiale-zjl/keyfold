@@ -25,6 +25,8 @@ pub enum Icon {
     Back,
     Right,
     Down,
+    Tray,
+    Exit,
     CloudOff,
     Shield,
     Folder,
@@ -187,6 +189,16 @@ const CROSS: &[Primitive] = &[Line(&[(5., 5.), (19., 19.)]), Line(&[(5., 19.), (
 const BACK: &[Primitive] = &[Line(&[(14.5, 5.), (7.5, 12.), (14.5, 19.)])];
 const RIGHT: &[Primitive] = &[Line(&[(9., 5.), (16., 12.), (9., 19.)])];
 const DOWN: &[Primitive] = &[Line(&[(5., 9.), (12., 16.), (19., 9.)])];
+const TRAY: &[Primitive] = &[
+    Line(&[(12., 3.), (12., 14.)]),
+    Line(&[(7., 9.), (12., 14.), (17., 9.)]),
+    Line(&[(3., 14.), (3., 20.), (21., 20.), (21., 14.)]),
+];
+const EXIT: &[Primitive] = &[
+    Line(&[(10., 4.), (3., 4.), (3., 20.), (10., 20.)]),
+    Line(&[(9., 12.), (21., 12.)]),
+    Line(&[(16., 7.), (21., 12.), (16., 17.)]),
+];
 const CLOUD_OFF: &[Primitive] = &[
     Line(&[(2., 2.), (22., 22.)]),
     Line(&[(16., 19.), (6., 19.), (3., 18.), (1.8, 15.), (2.6, 12.), (5.8, 10.), (6.4, 7.)]),
@@ -280,6 +292,8 @@ impl Icon {
             Self::Back => BACK,
             Self::Right => RIGHT,
             Self::Down => DOWN,
+            Self::Tray => TRAY,
+            Self::Exit => EXIT,
             Self::CloudOff => CLOUD_OFF,
             Self::Shield => SHIELD,
             Self::Folder => FOLDER,

@@ -21,6 +21,9 @@ pub fn key(app: &mut App, frame: &Frame, vk: u16, mods: Modifiers, now: u64) -> 
     let unlocked = app.vault().is_open();
     let field = app.field();
     let copying_text = field.is_some_and(|f| !app.editor(f).selection().is_empty());
+    if control && vk == VK_Q {
+        return app.act(Action::Quit, now);
+    }
     if control && vk == VK_L && unlocked {
         return app.lock(now);
     }
