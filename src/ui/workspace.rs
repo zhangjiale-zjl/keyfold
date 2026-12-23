@@ -18,13 +18,13 @@ const RAIL_PAD: f32 = 14.;
 const COMPACT_PAD: f32 = 12.;
 const NAV_H: f32 = 46.;
 const NAV_STEP: f32 = 51.;
-const NAV_TOP: f32 = 102.;
+const NAV_TOP: f32 = 88.;
 const NAV_ICON_X: f32 = 23.;
 const NAV_LABEL_X: f32 = 44.;
 const NAV_COUNT_W: f32 = 30.;
 const NAV_COUNT_RIGHT: f32 = 12.;
-const NAV_SECTION_Y: f32 = 235.;
-const NAV_GROUP_Y: f32 = 269.;
+const NAV_SECTION_Y: f32 = 250.;
+const NAV_GROUP_Y: f32 = 282.;
 const SHORT_GROUP_Y: f32 = 239.;
 const NAV_SHORT: f32 = 626.;
 const COMPACT_STEP: f32 = 44.;
@@ -104,7 +104,9 @@ impl View<'_> {
                 self.list(rect(rail, TOOLBAR, LIST, body.h));
                 let detail = rect(rail + LIST, TOOLBAR, body.w - LIST, body.h);
                 self.frame.borrow_mut().detail = detail;
-                if let Some(item) = self.app.selected.and_then(|id| self.app.vault().get(id)) {
+                if self.app.filter == Filter::Sites && self.app.current_site().is_some() {
+                    self.accounts(detail);
+                } else if let Some(item) = self.app.selected.and_then(|id| self.app.vault().get(id)) {
                     self.detail(detail, item);
                 } else {
                     self.empty(detail, false);
@@ -120,7 +122,8 @@ impl View<'_> {
         let x = rail + GUTTER;
         let input = rect(x, add.y, (add.x - BAR_GAP - x).min(SEARCH_W), SEARCH_H);
         self.input(Field::Search, input, "搜索键名、账号、网站或备注", Some(Icon::Search));
-        self.button(Action::New, add, "新建条目", Some(Icon::Plus), Style::Primary);
+        let label = if self.app.filter == Filter::Sites { "添加网站" } else { "新建条目" };
+        self.button(Action::New, add, label, Some(Icon::Plus), Style::Primary);
         self.c.fill(rect(right - PADDING, (TOOLBAR - GUTTER) * HALF, HAIR, GUTTER), RULE);
     }
 
@@ -139,6 +142,7 @@ impl View<'_> {
         let mut rows = vec![
             (Filter::All, Icon::Grid, WHITE, NAV_TOP),
             (Filter::Stars, Icon::Star, WHITE, NAV_TOP + step),
+            (Filter::Sites, Icon::Globe, WHITE, NAV_TOP + BOTH * step),
         ];
         for (i, kind) in Kind::ALL.into_iter().enumerate() {
             let color = accent(kind).mix(WHITE, COLOR_MIX);
@@ -226,8 +230,9 @@ impl View<'_> {
         let c = self.c;
         c.fill(rect(b.right() - HAIR, b.y, HAIR, b.h), RULE);
         let header = rect(b.x + GUTTER, b.y, b.w - GUTTER * BOTH, LIST_HEADING);
-        let title = self.app.filter.title();
-        let total = self.app.results.len();
+        let sites = self.app.filter == Filter::Sites;
+        let title = if sites { "登录网站" } else { self.app.filter.title() };
+        let total = self.app.list_len();
         c.text(title, header, SUBHEAD, INK, Align::Left);
         let count_w = c.measure(&total.to_string(), COUNT).max(PILL_W - PADDING) + PADDING;
         let pill =
@@ -239,8 +244,11 @@ impl View<'_> {
         if self.hovered(Action::Sort) {
             c.round(sort, SMALL_CORNER, FOG);
         }
-        let (icon, text) =
-            if self.app.alphabetical { (Icon::Alpha, "键名排序") } else { (Icon::Sort, "最近更新") };
+        let (icon, text) = match (self.app.alphabetical, sites) {
+            (true, true) => (Icon::Alpha, "网站排序"),
+            (true, _) => (Icon::Alpha, "键名排序"),
+            (false, _) => (Icon::Sort, "最近更新"),
+        };
         icon.draw(c, sort.x + PADDING, sort.cy(), INLINE, MUTED);
         c.text(text, sort.inset(TIGHT, 0.), SMALL, MUTED, Align::Right);
         self.hit(Action::Sort, sort, "切换排序方式");
@@ -251,11 +259,22 @@ impl View<'_> {
         let offset = self.app.list_offset.min(total.saturating_sub(capacity));
         self.frame.borrow_mut().list = body;
         self.frame.borrow_mut().list_capacity = capacity;
-        for (n, id) in self.app.results.iter().skip(offset).take(capacity).enumerate() {
-            let Some(e) = self.app.vault().get(*id) else { continue };
+        for (n, index) in (offset..total).take(capacity).enumerate() {
             let r =
                 rect(body.x + ROW_INSET, body.y + n as f32 * step, body.w - BOTH * ROW_INSET, step - ROW_GAP);
-            self.row(r, e);
+            if sites {
+                let site = &self.app.sites[index];
+                let action = Action::SelectSite(index);
+                let active = self.app.site_index == index;
+                let x = self.row_icon(r, action, active, Icon::Globe, BLUE);
+                let text = rect(x, r.cy() - ROW_TEXT_H, r.right() - x - PADDING, ROW_TEXT_H);
+                c.text(site.host(), text, LABEL, if active { DEEP_BLUE } else { INK }, Align::Left);
+                let count = format!("{} 个账号", site.accounts.len());
+                c.text(&count, text.offset(0., ROW_TEXT_H), SMALL, MUTED, Align::Left);
+                self.hit(action, r, "");
+            } else if let Some(e) = self.app.vault().get(self.app.results[index]) {
+                self.row(r, e);
+            }
         }
         if total > capacity {
             let size = (body.h * capacity as f32 / total as f32).max(THUMB_MIN);
@@ -264,7 +283,13 @@ impl View<'_> {
         }
         if total == 0 {
             c.text(
-                "没有符合条件的条目",
+                if sites && self.app.text(Field::Search).is_empty() {
+                    "暂无登录网站"
+                } else if sites {
+                    "没有匹配的网站"
+                } else {
+                    "没有符合条件的条目"
+                },
                 rect(body.x, body.y + GUTTER, body.w, HEADING),
                 REGULAR,
                 MUTED,
@@ -273,10 +298,8 @@ impl View<'_> {
         }
     }
 
-    fn row(&self, r: Rect, e: &Entry) {
+    fn row_icon(&self, r: Rect, action: Action, active: bool, icon: Icon, accent: Color) -> f32 {
         let c = self.c;
-        let active = self.app.selected == Some(e.id);
-        let action = Action::Select(e.id);
         let bg = if active {
             WASH
         } else if self.hovered(action) {
@@ -286,10 +309,16 @@ impl View<'_> {
         };
         c.round(r, ROW_RADIUS, bg);
         let tile = rect(r.x + PADDING, r.cy() - TILE_SIZE * HALF, TILE_SIZE, TILE_SIZE);
-        let accent = accent(e.kind);
         c.round(tile, CORNER, if active { WHITE } else { WHITE.mix(accent, ITEM_TINT) });
-        Icon::from(e.kind).at(c, tile, MEDIUM, accent);
-        let x = tile.right() + GAP;
+        icon.at(c, tile, MEDIUM, accent);
+        tile.right() + GAP
+    }
+
+    fn row(&self, r: Rect, e: &Entry) {
+        let c = self.c;
+        let active = self.app.selected == Some(e.id);
+        let action = Action::Select(e.id);
+        let x = self.row_icon(r, action, active, Icon::from(e.kind), accent(e.kind));
         let width = r.right() - x - PADDING;
         let name = rect(x, r.cy() - ROW_TEXT_H, width - if e.favorite { GUTTER } else { 0. }, ROW_TEXT_H);
         c.text(&e.key, name, LABEL, if active { DEEP_BLUE } else { INK }, Align::Left);

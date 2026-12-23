@@ -45,6 +45,8 @@ impl TextTrack {
 #[derive(Default)]
 pub struct Frame {
     pub hits: Vec<Hit>,
+    pub(crate) cards: Vec<(crate::vault::EntryId, Rect)>,
+    pub(crate) card_capacity: usize,
     pub inputs: Vec<TextTrack>,
     pub caret: Option<Point>,
     pub list: Rect,
@@ -55,8 +57,17 @@ pub struct Frame {
 }
 
 impl Frame {
+    pub(super) fn card_at(&self, point: Point) -> Option<crate::vault::EntryId> {
+        self.cards.iter().find(|(_, r)| r.contains(point)).map(|(id, _)| *id)
+    }
+
     pub fn at(&self, point: Point) -> Option<Action> {
-        self.hits.iter().rev().find(|hit| hit.area.contains(point)).map(|hit| hit.action)
+        self.hits
+            .iter()
+            .rev()
+            .find(|hit| hit.area.contains(point))
+            .map(|hit| hit.action)
+            .or_else(|| self.card_at(point).map(Action::Select))
     }
 
     pub fn area(&self, action: Action) -> Option<Rect> {
@@ -135,7 +146,10 @@ impl Renderer {
         let frame = view.frame.into_inner();
         if frame.list_capacity > 0 {
             app.list_capacity = frame.list_capacity;
-            app.list_offset = app.list_offset.min(app.results.len().saturating_sub(app.list_capacity));
+            app.list_offset = app.list_offset.min(app.list_len().saturating_sub(app.list_capacity));
+        }
+        if frame.card_capacity > 0 {
+            app.card_capacity = frame.card_capacity;
         }
         if frame.backup_capacity > 0 {
             app.backup_capacity = frame.backup_capacity;

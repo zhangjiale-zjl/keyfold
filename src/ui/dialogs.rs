@@ -51,13 +51,27 @@ impl View<'_> {
                     EDIT_W
                 },
                 EDIT_H,
-                if app.editing() { "编辑条目" } else { "新建条目" },
+                if app.adding_account() {
+                    "添加网站账号"
+                } else if app.editing() {
+                    "编辑条目"
+                } else {
+                    "新建条目"
+                },
             ),
             Dialog::Pair => (DIALOG_W, PAIR_H, "允许浏览器连接？"),
             Dialog::Protection => (DIALOG_W, CONFIRM_H, "保留防截屏设置？"),
             Dialog::BrowserHelp => (EDIT_W, HELP_H, "连接网页登录助手"),
             Dialog::Revoke => (DIALOG_W, CONFIRM_H, "撤销所有浏览器连接？"),
-            Dialog::Delete => (DIALOG_W, CONFIRM_H, "删除这条记录？"),
+            Dialog::Delete => (
+                DIALOG_W,
+                CONFIRM_H,
+                if app.filter == Filter::Sites {
+                    "从密钥库删除这个账号？"
+                } else {
+                    "删除这条记录？"
+                },
+            ),
             Dialog::Replace => (DIALOG_W, CONFIRM_H, "生成新密码？"),
             Dialog::Discard => (DIALOG_W, CONFIRM_H, "放弃未保存的修改？"),
             Dialog::Change => (DIALOG_W, PASSWORD_H, "更改主密码"),
@@ -106,7 +120,10 @@ impl View<'_> {
                 "核对连接码",
                 "在工具栏点击 Keyfold，选择「连接 Keyfold」。核对两端的连接码，确认一致后在这里允许连接。",
             ),
-            ("绑定登录网站", "编辑「密码」条目，填写登录账号和登录页的 HTTPS 网址。多个网址用空格分隔。"),
+            (
+                "添加网站账号",
+                "在「网站账号」中添加登录页的 HTTPS 网址和账号。选中已有网站，点「添加账号」可继续添加。",
+            ),
             (
                 "在登录页启用",
                 "打开网站，在扩展中点「为此网站启用」并授权。点击登录框，选中账号后填充，再自行提交。",
@@ -196,29 +213,56 @@ impl View<'_> {
         let label = |y| rect(r.x, y, r.w, LABEL_H);
         let field = |y, h| rect(r.x, y + if web { WEB_FIELD_GAP } else { FIELD_GAP }, r.w, h);
         let kind = rect(r.x, r.y + HEADER_Y, r.w, KIND_H);
-        self.segments(
-            kind,
-            &Kind::ALL.map(|k| (Action::ChooseKind(k), k.name())),
-            Action::ChooseKind(app.draft_kind()),
-        );
-        let name = label(kind.bottom() + if web { WEB_GAP } else { NAME_GAP });
-        c.text("键名", name, LABEL, INK, Align::Left);
-        c.text("唯一，区分大小写", name, SMALL, MUTED, Align::Right);
-        let key = field(name.y, if web { WEB_HEIGHT } else { CONTROL_H });
-        self.input(Field::Name, key, if web { "例如  工作邮箱" } else { "例如  workspace.api_key" }, None);
+        let account = app.adding_account();
+        if account {
+            c.round(kind, CORNER, WASH);
+            Icon::Globe.draw(c, kind.x + MEDIUM, kind.cy(), SYMBOL, BLUE);
+            c.text(
+                "每个账号单独保存。登录时，选择要填入的账号。",
+                kind.inset(CONTROL_H, 0.),
+                REGULAR,
+                DEEP_BLUE,
+                Align::Left,
+            );
+        } else {
+            self.segments(
+                kind,
+                &Kind::ALL.map(|k| (Action::ChooseKind(k), k.name())),
+                Action::ChooseKind(app.draft_kind()),
+            );
+        }
+        let first = label(kind.bottom() + if web { WEB_GAP } else { NAME_GAP });
+        let top_input = field(first.y, if web { WEB_HEIGHT } else { CONTROL_H });
+        if account {
+            c.text("登录网站", first, LABEL, INK, Align::Left);
+            c.text("多个网址用空格分隔", first, SMALL, MUTED, Align::Right);
+            self.input(Field::Websites, top_input, "https://login.example.com", None);
+        } else {
+            c.text("键名", first, LABEL, INK, Align::Left);
+            c.text("唯一，区分大小写", first, SMALL, MUTED, Align::Right);
+            let placeholder = if web { "例如  工作邮箱" } else { "例如  workspace.api_key" };
+            self.input(Field::Name, top_input, placeholder, None);
+        }
         let value_y = if web {
-            let top = key.bottom() + WEB_GAP;
-            let user = rect(r.x, top, USER_WIDTH, LABEL_H);
-            let site = rect(user.right() + PADDING, top, r.w - USER_WIDTH - PADDING, LABEL_H);
+            let top = top_input.bottom() + WEB_GAP;
+            let width = if account { (r.w - PADDING) * HALF } else { USER_WIDTH };
+            let user = rect(r.x, top, width, LABEL_H);
+            let right = rect(user.right() + PADDING, top, r.w - width - PADDING, LABEL_H);
             c.text("登录账号", user, LABEL, INK, Align::Left);
-            c.text("登录网站", site, LABEL, INK, Align::Left);
-            c.text("选填 · 多个网址用空格分隔", site, CAPTION, MUTED, Align::Right);
             let row = |label: Rect| rect(label.x, top + WEB_FIELD_GAP, label.w, WEB_HEIGHT);
             self.input(Field::Username, row(user), "用户名或邮箱", None);
-            self.input(Field::Websites, row(site), "https://login.example.com", None);
+            if account {
+                c.text("显示名称（键名）", right, LABEL, INK, Align::Left);
+                c.text("选填", right, CAPTION, MUTED, Align::Right);
+                self.input(Field::Name, row(right), "留空时根据网站和账号生成", None);
+            } else {
+                c.text("登录网站", right, LABEL, INK, Align::Left);
+                c.text("选填 · 多个网址用空格分隔", right, CAPTION, MUTED, Align::Right);
+                self.input(Field::Websites, row(right), "https://login.example.com", None);
+            }
             row(user).bottom() + WEB_GAP
         } else {
-            key.bottom() + LABEL_GAP
+            top_input.bottom() + LABEL_GAP
         };
         let value_label = label(value_y);
         c.text(if web { "密码" } else { "值" }, value_label, LABEL, INK, Align::Left);
@@ -271,13 +315,24 @@ impl View<'_> {
                 "锁定会清除草稿"
             };
         c.text(warning_text, warning, CAPTION, MUTED, Align::Center);
-        self.footer(r, if app.editing() { "保存修改" } else { "保存条目" }, Style::Primary);
+        self.footer(
+            r,
+            if account {
+                "保存账号"
+            } else if app.editing() {
+                "保存修改"
+            } else {
+                "保存条目"
+            },
+            Style::Primary,
+        );
     }
 
     fn confirm(&self, r: Rect) {
         const DESC_H: f32 = 36.;
         let c = self.c;
         let countdown;
+        let account;
         let (info, description, submit, style) = match self.app.dialog {
             Dialog::Protection => {
                 countdown =
@@ -295,6 +350,21 @@ impl View<'_> {
                 "确认撤销",
                 Style::Danger,
             ),
+            Dialog::Delete if self.app.filter == Filter::Sites => {
+                let entry = self.app.selected.and_then(|id| self.app.vault().get(id));
+                let login = entry.and_then(|e| e.login.as_ref());
+                let warning = if login.is_some_and(|l| l.origins().len() > 1) {
+                    "此账号的所有网站绑定将一起删除。其他账号保留。"
+                } else {
+                    "只删除此账号和它的密码，其他账号保留。"
+                };
+                account = zeroize::Zeroizing::new(format!(
+                    "{}  ·  {}",
+                    login.map_or("", |l| l.username()),
+                    entry.map_or("", |e| e.key.as_str())
+                ));
+                (account.as_str(), warning, "确认删除", Style::Danger)
+            }
             Dialog::Delete => (
                 self.app.selected.and_then(|id| self.app.vault().get(id)).map_or("", |e| e.key.as_str()),
                 "删除后只能从已有的加密备份恢复。",

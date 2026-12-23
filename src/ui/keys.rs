@@ -48,7 +48,15 @@ pub fn key(app: &mut App, frame: &Frame, vk: u16, mods: Modifiers, now: u64) -> 
     if vk == VK_TAB {
         app.keyboard_focus = true;
         app.hide();
-        app.focus = frame.tab(app.focus, shift);
+        let next = frame.tab(app.focus, shift);
+        if desk
+            && app.filter == Filter::Sites
+            && let Some(Action::Select(id) | Action::Account(id, _)) = next
+            && app.selected != Some(id)
+        {
+            app.act(Action::Select(id), now);
+        }
+        app.focus = next;
         return Effect::None;
     }
     if control {
@@ -84,12 +92,28 @@ pub fn key(app: &mut App, frame: &Frame, vk: u16, mods: Modifiers, now: u64) -> 
         let delta = if vk == VK_NEXT { 1 } else { -1 };
         if app.dialog == Dialog::Backups {
             app.scroll(delta * app.backup_capacity as i32, false);
+        } else if desk
+            && app.filter == Filter::Sites
+            && matches!(app.focus, Some(Action::Select(_) | Action::Account(..)))
+        {
+            app.scroll(delta, true);
         } else if desk {
             app.scroll(delta * app.list_capacity as i32, false);
         }
         return Effect::None;
     }
     if vk == VK_RETURN || (vk == VK_SPACE && field.is_none()) {
+        if desk
+            && app.filter == Filter::Sites
+            && let Some(Action::SelectSite(index)) = app.focus
+        {
+            if index != app.site_index {
+                return app.act(Action::SelectSite(index), now);
+            }
+            if let Some(id) = app.selected {
+                return app.act(Action::Select(id), now);
+            }
+        }
         if let Some(action) = app.focus
             && !matches!(action, Action::Focus(_) | Action::Select(_))
             && frame.area(action).is_some()
@@ -164,6 +188,8 @@ fn enter(app: &mut App, field: Option<Field>, selected: bool, now: u64) -> Effec
         {
             app.focus_field(Field::Confirm)
         }
+        Some(Field::Websites) if app.adding_account() => app.focus_field(Field::Username),
+        Some(Field::Username) if app.adding_account() => app.focus_field(Field::Value),
         Some(Field::Name | Field::Websites) => app.focus_field(Field::Value),
         Some(Field::Username) => app.focus_field(Field::Websites),
         Some(Field::Value | Field::Note) => app.insert("\n", now),

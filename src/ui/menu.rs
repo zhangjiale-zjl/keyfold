@@ -65,7 +65,11 @@ impl App {
                 }
             }
             hit if self.page == Page::Entries && self.dialog == Dialog::None => {
-                if let Some(Action::Select(id)) = hit {
+                if let Some(id) = frame.card_at(point) {
+                    self.act(Action::Select(id), now);
+                } else if self.filter == Filter::Sites {
+                    return;
+                } else if let Some(Action::Select(id)) = hit {
                     self.act(Action::Select(id), now);
                 } else if !frame.detail.contains(point) {
                     return;
@@ -74,8 +78,20 @@ impl App {
                     return;
                 };
                 let star = if entry.favorite { "取消收藏" } else { "加入收藏" };
+                items.push(item(
+                    Action::CopyValue,
+                    if entry.login.is_some() { "复制密码" } else { "复制值" },
+                    Icon::Copy,
+                    "Ctrl C",
+                ));
+                if entry.login.is_some() {
+                    items.push(item(Action::CopyUsername, "复制账号", Icon::Copy, ""));
+                    if self.filter != Filter::Sites {
+                        items.push(item(Action::OpenSite, "同站账号", Icon::Globe, ""));
+                    }
+                    items.push(item(Action::AddAccount, "添加账号", Icon::Plus, ""));
+                }
                 items.extend([
-                    item(Action::CopyValue, "复制值", Icon::Copy, "Ctrl C"),
                     item(Action::CopyKey, "复制键名", Icon::Key, ""),
                     item(Action::Favorite, star, Icon::Star, ""),
                     item(Action::Edit, "编辑", Icon::Pencil, "Ctrl E"),

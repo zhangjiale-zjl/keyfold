@@ -48,6 +48,8 @@ const P95: usize = 95;
 const PERCENT: usize = 100;
 enum Target {
     New,
+    Sites,
+    AddAccount,
     Master,
     Save,
     Star,
@@ -346,6 +348,9 @@ impl Client {
         const STAR_Y: f32 = 133.;
         const HALF: f32 = 0.5;
         const NAV_X: f32 = 38.;
+        const SITES_Y: f32 = 205.;
+        const ADD_RIGHT: f32 = 82.;
+        const ADD_Y: f32 = 120.;
         const NAV_BOTTOM: f32 = 88.;
         const PROTECTION_X: f32 = 312.;
         const PROTECTION_Y: f32 = 0.47;
@@ -360,6 +365,8 @@ impl Client {
         let h = r.bottom as f32 / self.scale;
         let (x, y) = match target {
             Target::New => (w - NEW_RIGHT, NEW_Y),
+            Target::Sites => (NAV_X, SITES_Y),
+            Target::AddAccount => (w - ADD_RIGHT, ADD_Y),
             Target::Master => (w * PASSWORD_X, h * HALF + PASSWORD_Y),
             Target::Save => {
                 (w * HALF + SAVE_X, h * HALF + (h - WINDOW_PADDING).min(EDIT_HEIGHT) * HALF - SAVE_BOTTOM)
@@ -682,6 +689,49 @@ impl Client {
         }
         println!("lock_cycles={STABILITY_CYCLES} start_gdi_objects={baseline}");
         self.memory("after-cycles");
+    }
+}
+
+#[test]
+fn create_two_accounts_for_one_site_in_native_window() {
+    const SITE: &str = "https://login.keyfold.test";
+    const ACCOUNTS: [(&str, &str); 2] =
+        [("personal@example.test", "fixture-only/personal"), ("work@example.test", "fixture-only/work")];
+    let station = Station::new();
+    let profile = Profile::new();
+    let client = station.launch(&profile);
+    client.type_text(PASSWORD);
+    client.enter();
+    client.type_text(PASSWORD);
+    client.enter();
+    client.redraw();
+    client.click(Target::Sites);
+    for (index, (name, password)) in ACCOUNTS.iter().enumerate() {
+        if index == 0 {
+            client.click(Target::New);
+            client.type_text(SITE);
+            client.enter();
+        } else {
+            client.click(Target::AddAccount);
+        }
+        client.type_text(name);
+        client.enter();
+        client.type_text(password);
+        client.click(Target::Save);
+    }
+    client.close();
+    let mut vault = profile.vault();
+    vault.unlock(PASSWORD).unwrap();
+    assert_eq!(vault.entries().len(), ACCOUNTS.len());
+    for (name, password) in ACCOUNTS {
+        let entry = vault
+            .entries()
+            .iter()
+            .find(|entry| {
+                entry.login.as_ref().is_some_and(|login| login.username() == name && login.matches(SITE))
+            })
+            .unwrap();
+        assert!(vault.value(entry.id).unwrap().as_str() == password);
     }
 }
 

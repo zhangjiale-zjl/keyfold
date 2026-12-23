@@ -1,3 +1,4 @@
+mod accounts;
 pub mod art;
 mod auth;
 mod detail;

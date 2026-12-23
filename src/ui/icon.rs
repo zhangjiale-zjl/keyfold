@@ -10,6 +10,7 @@ pub enum Icon {
     Token,
     Note,
     Grid,
+    Globe,
     Star,
     Gear,
     Search,
@@ -109,6 +110,8 @@ const GRID_ICON: &[Primitive] = &[
     Boxed(rect(3., 14., 7., 7.), 1.5),
     Boxed(rect(14., 14., 7., 7.), 1.5),
 ];
+const GLOBE: &[Primitive] =
+    &[Loop(12., 12., 9.7), Arc(rect(7.6, 2.3, 8.8, 19.4), 0., 360.), Line(&[(2.3, 12.), (21.7, 12.)])];
 const STAR: &[Primitive] = &[Line(STAR_PATH)];
 const GEAR: &[Primitive] = &[
     Loop(12., 12., 3.2),
@@ -277,6 +280,7 @@ impl Icon {
             Self::Token => TOKEN,
             Self::Note => NOTE,
             Self::Grid => GRID_ICON,
+            Self::Globe => GLOBE,
             Self::Star => STAR,
             Self::Gear => GEAR,
             Self::Search => SEARCH,

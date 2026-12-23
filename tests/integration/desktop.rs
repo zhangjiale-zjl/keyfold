@@ -35,6 +35,7 @@ fn engraving() {
     screenshot(&canvas, "dial");
 }
 
+mod accounts;
 #[path = "../fixtures/mod.rs"]
 mod fixtures;
 use fixtures::*;

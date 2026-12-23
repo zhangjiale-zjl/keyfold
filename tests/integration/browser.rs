@@ -4,7 +4,8 @@ mod fixtures;
 
 use fixtures::*;
 use keyfold::browser::{MAX_REQUEST, PAIR_LIFETIME_MS, TICKET_LIFETIME_MS};
-use keyfold::ui::state::{Action, App, Dialog, Page};
+use keyfold::ui::editor::Field;
+use keyfold::ui::state::{AccountAction, Action, App, Dialog, Filter, Page};
 use keyfold::vault::*;
 use serde_json::{Value as Json, json};
 
@@ -117,6 +118,42 @@ fn scoped_choices_and_single_use() {
     let username = query(&mut app, "username", EPOCH);
     let response = send(&mut app, fill(&username["choices"][0]["ticket"], SITE, CLIENT), EPOCH);
     assert_eq!(response, json!({"status":"filled","username":ACCOUNT}));
+}
+
+#[test]
+fn account_added_in_site_view_is_independently_selectable_and_revocable() {
+    const SECOND: &str = "second@example.test";
+    const NEW_VALUE: &str = "fixture-only.separate.credential";
+    const CHOICE_COUNT: usize = 2;
+    let profile = Profile::new();
+    let mut app = app(&profile);
+    permit(&mut app);
+    app.act(Action::Filter(Filter::Sites), EPOCH);
+    assert_eq!(app.current_site(), Some(SITE));
+    app.act(Action::AddAccount, EPOCH);
+    app.insert(SECOND, EPOCH);
+    app.focus_field(Field::Value);
+    app.insert(NEW_VALUE, EPOCH);
+    app.act(Action::Submit, EPOCH);
+    let added = app.selected.unwrap();
+    for (username, password) in [(ACCOUNT, OTHER), (SECOND, NEW_VALUE)] {
+        let result = query(&mut app, "login", EPOCH);
+        let choices = result["choices"].as_array().unwrap();
+        assert_eq!(choices.len(), CHOICE_COUNT);
+        assert!(choices.iter().all(|c| c.get("password").is_none()));
+        let target = choices.iter().find(|choice| choice["username"] == username).unwrap();
+        let reply = send(&mut app, fill(&target["ticket"], SITE, CLIENT), EPOCH);
+        assert_eq!(reply["username"], username);
+        assert!(reply["password"] == password);
+    }
+    let result = query(&mut app, "login", EPOCH);
+    let choice = result["choices"].as_array().unwrap().iter().find(|c| c["username"] == SECOND).unwrap();
+    app.act(Action::Account(added, AccountAction::Delete), EPOCH);
+    app.act(Action::Submit, EPOCH);
+    assert_eq!(send(&mut app, fill(&choice["ticket"], SITE, CLIENT), EPOCH)["status"], "expired");
+    let remaining = query(&mut app, "login", EPOCH);
+    assert_eq!(remaining["choices"].as_array().unwrap().len(), 1);
+    assert_eq!(remaining["choices"][0]["username"], ACCOUNT);
 }
 
 #[test]

@@ -2,6 +2,10 @@ use super::editor::{Editor, FIELD_COUNT, Field, Move};
 use crate::vault::*;
 use zeroize::Zeroizing;
 
+mod sites;
+pub use sites::AccountAction;
+pub(super) use sites::Site;
+
 pub const MS_PER_SECOND: u64 = 1000;
 const MS_PER_MINUTE: u64 = 60 * MS_PER_SECOND;
 const SHOW_FOR: u64 = 12 * MS_PER_SECOND;
@@ -43,6 +47,7 @@ pub enum Filter {
     #[default]
     All,
     Stars,
+    Sites,
     Group(Kind),
 }
 
@@ -51,6 +56,7 @@ impl Filter {
         match self {
             Self::All => "全部条目",
             Self::Stars => "我的收藏",
+            Self::Sites => "网站账号",
             Self::Group(k) => k.name(),
         }
     }
@@ -59,6 +65,7 @@ impl Filter {
         match self {
             Self::All => true,
             Self::Stars => entry.favorite,
+            Self::Sites => entry.login.is_some(),
             Self::Group(k) => entry.kind == k,
         }
     }
@@ -78,6 +85,10 @@ pub enum Action {
     Filter(Filter),
     ClearSearch,
     Select(EntryId),
+    SelectSite(usize),
+    OpenSite,
+    AddAccount,
+    Account(EntryId, AccountAction),
     SelectPrevious,
     SelectNext,
     Sort,
@@ -88,6 +99,7 @@ pub enum Action {
     Generate,
     Delete,
     CopyKey,
+    CopyUsername,
     CopyValue,
     Reveal,
     Settings,
@@ -133,6 +145,7 @@ pub struct Toast {
 #[derive(Default)]
 struct DraftState {
     target: Option<EntryId>,
+    add_account: bool,
     kind: Kind,
     favorite: bool,
     dirty: bool,
@@ -147,6 +160,10 @@ pub struct App {
     pub filter: Filter,
     pub selected: Option<EntryId>,
     pub results: Vec<EntryId>,
+    pub(super) sites: Vec<Site>,
+    pub(super) site_index: usize,
+    pub(super) card_capacity: usize,
+    inspected_origin: Option<usize>,
     pub alphabetical: bool,
     pub list_offset: usize,
     pub list_capacity: usize,
@@ -199,6 +216,10 @@ impl App {
             filter: Filter::All,
             selected: None,
             results: Vec::new(),
+            sites: Vec::new(),
+            site_index: 0,
+            card_capacity: 1,
+            inspected_origin: None,
             alphabetical: false,
             list_offset: 0,
             list_capacity: 1,
@@ -297,6 +318,10 @@ impl App {
         self.edit.target.is_some()
     }
 
+    pub fn adding_account(&self) -> bool {
+        self.edit.add_account
+    }
+
     pub fn draft_kind(&self) -> Kind {
         self.edit.kind
     }
@@ -377,19 +402,23 @@ impl App {
 
     fn refresh(&mut self) {
         let query = Zeroizing::new(self.text(Field::Search).trim().to_lowercase());
+        if self.filter == Filter::Sites {
+            self.refresh_sites(&query);
+            self.ensure_visible();
+            return;
+        }
+        self.sites.clear();
+        self.site_index = 0;
         let mut entries: Vec<_> = self
             .vault
             .entries()
             .iter()
             .filter(|e| {
                 self.filter.accepts(e)
-                    && (query.is_empty()
-                        || Zeroizing::new(e.key.to_lowercase()).contains(query.as_str())
-                        || Zeroizing::new(e.note.to_lowercase()).contains(query.as_str())
-                        || e.login.as_ref().is_some_and(|login| {
-                            Zeroizing::new(login.username().to_lowercase()).contains(query.as_str())
-                                || login.origins().iter().any(|o| o.contains(query.as_str()))
-                        }))
+                    && (sites::matches_entry(e, &query)
+                        || e.login
+                            .as_ref()
+                            .is_some_and(|l| l.origins().iter().any(|o| o.contains(query.as_str()))))
             })
             .collect();
         if self.alphabetical {
@@ -404,14 +433,20 @@ impl App {
 
     fn select(&mut self, id: Option<EntryId>) {
         self.hide();
+        self.inspected_origin = None;
         self.detail_offset = 0;
         self.selected = id;
     }
 
     fn ensure_visible(&mut self) {
         let capacity = self.list_capacity.max(1);
-        self.list_offset = self.list_offset.min(self.results.len().saturating_sub(capacity));
-        if let Some(i) = self.results.iter().position(|id| Some(*id) == self.selected) {
+        self.list_offset = self.list_offset.min(self.list_len().saturating_sub(capacity));
+        let index = if self.filter == Filter::Sites {
+            Some(self.site_index)
+        } else {
+            self.results.iter().position(|id| Some(*id) == self.selected)
+        };
+        if let Some(i) = index {
             self.list_offset = self.list_offset.min(i).max((i + 1).saturating_sub(capacity));
         }
     }
@@ -422,11 +457,13 @@ impl App {
             self.backup_offset =
                 scroll(self.backup_offset, self.backups.len().saturating_sub(self.backup_capacity));
         } else if self.dialog == Dialog::None && self.page == Page::Entries {
-            if detail {
+            if detail && self.filter == Filter::Sites {
+                self.page_accounts(delta);
+            } else if detail {
                 self.detail_offset = scroll(self.detail_offset, self.detail_max);
             } else {
                 self.list_offset =
-                    scroll(self.list_offset, self.results.len().saturating_sub(self.list_capacity));
+                    scroll(self.list_offset, self.list_len().saturating_sub(self.list_capacity));
             }
         }
     }
@@ -485,6 +522,8 @@ impl App {
         self.list_offset = 0;
         self.alphabetical = false;
         self.results.clear();
+        self.sites.clear();
+        self.site_index = 0;
         self.select(None);
         self.page = if self.vault.exists() == Ok(false) { Page::Create } else { Page::Unlock };
         self.focus_field(Field::Master);
@@ -695,10 +734,24 @@ impl App {
                 self.show_entries();
             }
             Dialog::Edit => {
+                let generated_key = if self.edit.add_account {
+                    if let Some(field) = [Field::Websites, Field::Username]
+                        .into_iter()
+                        .find(|&field| text(field).trim().is_empty())
+                    {
+                        self.hide();
+                        self.focus_field(field);
+                        self.notify("请填写登录网站和登录账号。", true, now);
+                        return Ok(Effect::None);
+                    }
+                    if text(Field::Name).trim().is_empty() { Some(self.account_key()?) } else { None }
+                } else {
+                    None
+                };
                 let id = self.vault.save(
                     self.edit.target,
                     Draft {
-                        key: text(Field::Name),
+                        key: generated_key.as_ref().map_or(text(Field::Name), |key| key.as_str()),
                         value: text(Field::Value),
                         note: text(Field::Note),
                         username: if self.edit.kind == Kind::Password { text(Field::Username) } else { "" },
@@ -708,13 +761,23 @@ impl App {
                     },
                 )?;
                 let edited = self.editing();
+                if self.edit.add_account {
+                    self.filter = Filter::Sites;
+                }
                 if !self.vault.get(id).is_some_and(|entry| self.filter.accepts(entry)) {
                     self.filter = Filter::All;
                 }
                 self.editor_mut(Field::Search).clear();
                 self.select(Some(id));
                 self.show_entries();
-                self.notify(if edited { "已保存修改" } else { "已添加条目" }, false, now);
+                let message = if edited {
+                    "已保存修改"
+                } else if self.filter == Filter::Sites {
+                    "已添加账号"
+                } else {
+                    "已添加条目"
+                };
+                self.notify(message, false, now);
             }
             Dialog::Delete => {
                 self.vault.remove(self.selected.ok_or(Error::Missing)?)?;
@@ -838,7 +901,8 @@ impl App {
                 self.list_offset = 0;
                 self.editor_mut(Field::Search).clear();
                 self.focus = None;
-                self.select(None);
+                let current = if filter == Filter::Sites { self.selected } else { None };
+                self.select(current);
                 self.refresh();
             }
             Action::ClearSearch => {
@@ -849,16 +913,49 @@ impl App {
             Action::Sort => {
                 self.alphabetical = !self.alphabetical;
                 self.list_offset = 0;
-                self.select(None);
+                if self.filter == Filter::Sites {
+                    self.hide();
+                } else {
+                    self.select(None);
+                }
                 self.refresh();
-                self.notify(if self.alphabetical { "按键名排序" } else { "最近更新的条目在前" }, false, now);
+                let label = match (self.alphabetical, self.filter) {
+                    (true, Filter::Sites) => "按网站排序",
+                    (true, _) => "按键名排序",
+                    (false, _) => "最近更新的条目在前",
+                };
+                self.notify(label, false, now);
             }
+            Action::SelectSite(index) => self.select_site(index)?,
+            Action::OpenSite => self.open_site()?,
+            Action::AddAccount => self.add_account(true)?,
+            Action::Account(id, op) => return self.account_action(id, op, now),
             Action::Select(id) => {
+                if !self.results.contains(&id) {
+                    return Err(Error::Missing);
+                }
                 self.select(Some(id));
                 self.focus = Some(Action::Select(id));
                 self.ensure_visible();
             }
             Action::SelectPrevious | Action::SelectNext => {
+                if self.filter == Filter::Sites
+                    && !matches!(self.focus, Some(Action::Select(_) | Action::Account(..)))
+                {
+                    let next = if action == Action::SelectNext {
+                        self.site_index.saturating_add(1)
+                    } else {
+                        self.site_index.saturating_sub(1)
+                    };
+                    if next < self.sites.len() && next != self.site_index {
+                        let search = self.field() == Some(Field::Search);
+                        self.select_site(next)?;
+                        if search {
+                            self.focus_field(Field::Search);
+                        }
+                    }
+                    return Ok(Effect::None);
+                }
                 let index = self.results.iter().position(|&id| Some(id) == self.selected).unwrap_or_default();
                 let next = if action == Action::SelectNext {
                     (index + 1).min(self.results.len().saturating_sub(1))
@@ -873,7 +970,9 @@ impl App {
                     self.ensure_visible();
                 }
             }
+            Action::New if self.filter == Filter::Sites => self.add_account(false)?,
             Action::New | Action::Edit => self.edit_entry(action == Action::Edit)?,
+            Action::ChooseKind(_) if self.adding_account() => {}
             Action::ChooseKind(kind) => {
                 if self.field().is_some_and(|f| matches!(f, Field::Username | Field::Websites)) {
                     self.focus_field(Field::Name);
@@ -905,6 +1004,13 @@ impl App {
             Action::CopyKey => {
                 let e = self.selected.and_then(|id| self.vault.get(id)).ok_or(Error::Missing)?;
                 return Ok(Effect::Copy(Secret::new(e.key.clone())));
+            }
+            Action::CopyUsername => {
+                let entry = self.selected.and_then(|id| self.vault.get(id)).ok_or(Error::Missing)?;
+                let login = entry.login.as_ref().ok_or(Error::Account)?;
+                let username = Secret::new(login.username().to_owned());
+                self.hide();
+                return Ok(Effect::Copy(username));
             }
             Action::CopyValue => {
                 let value = self.vault.value(self.selected.ok_or(Error::Missing)?)?;

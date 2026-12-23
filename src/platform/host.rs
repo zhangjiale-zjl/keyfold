@@ -249,7 +249,7 @@ impl Host {
                     }
                 }
             }
-            Some(Action::Select(_)) if double => {
+            Some(Action::Select(id)) if double && self.app.selected == Some(id) => {
                 self.app.pressed = None;
                 self.act(Action::CopyValue, time);
             }
@@ -558,7 +558,8 @@ impl Host {
             WM_MOUSEWHEEL => {
                 self.app.popup = None;
                 let point = self.logical(self.local_point(l));
-                let detail = self.frame.detail.contains(point) && self.app.revealed.is_some();
+                let detail = self.frame.detail.contains(point)
+                    && (self.app.revealed.is_some() || self.frame.card_capacity > 0);
                 self.wheel -= (w >> WORD_BITS) as i16 as i32;
                 let n = self.wheel / WHEEL_DELTA as i32;
                 self.wheel %= WHEEL_DELTA as i32;

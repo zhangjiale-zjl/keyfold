@@ -57,13 +57,22 @@ impl View<'_> {
         c.round(tile, PANEL_CORNER, WHITE.mix(color, MUTED_TINT));
         Icon::from(e.kind).at(c, tile, LARGE, color);
         let label = rect(tile.right() + PADDING, head.y, KIND_W, head.h);
-        c.text(
-            if e.login.is_some() { "网页登录" } else { e.kind.name() },
-            label,
-            EMPHASIS,
-            TEXT,
-            Align::Left,
-        );
+        if let Some(origin) = self.app.login_origin() {
+            let count = self
+                .app
+                .vault()
+                .entries()
+                .iter()
+                .filter(|entry| entry.login.as_ref().is_some_and(|l| l.matches(origin)))
+                .count();
+            let open = rect(tile.right() + GAP, label.cy() - ACTION_H * HALF, KIND_W, ACTION_H);
+            let title = format!("同站账号 · {count}");
+            self.button(Action::OpenSite, open, &title, Some(Icon::Globe), Style::Secondary);
+            let add = rect(open.right() + TINY, head.cy() - ICON_BUTTON * HALF, ICON_BUTTON, ICON_BUTTON);
+            self.icon_button(Action::AddAccount, add, Icon::Plus, BLUE, "为此网站添加账号");
+        } else {
+            c.text(e.kind.name(), label, EMPHASIS, TEXT, Align::Left);
+        }
         let edit = rect(head.right() - EDIT_W, head.cy() - ACTION_H * HALF, EDIT_W, ACTION_H);
         self.icon_button(
             Action::Favorite,
@@ -97,7 +106,11 @@ impl View<'_> {
             let row = |y| rect(x, y, w, LOGIN_ROW);
             let text = |y| rect(x + CAPTION_W, y, w - CAPTION_W, LOGIN_ROW);
             c.text("账号", row(note_y), SMALL, MUTED, Align::Left);
-            c.text(login.username(), text(note_y), REGULAR, INK, Align::Left);
+            let mut user = text(note_y);
+            user.w -= ICON_BUTTON + TIGHT;
+            c.text(login.username(), user, REGULAR, INK, Align::Left);
+            let copy = rect(user.right() + TIGHT, user.y, ICON_BUTTON, LOGIN_ROW);
+            self.icon_button(Action::CopyUsername, copy, Icon::Copy, MUTED, "复制账号");
             let y = note_y + LOGIN_ROW;
             c.text("网站", row(y), SMALL, MUTED, Align::Left);
             let count = login.origins().len();
@@ -106,7 +119,8 @@ impl View<'_> {
                 site.w -= ADD_SITE;
                 c.text(&format!("共 {count} 站"), row(y), SMALL, MUTED, Align::Right);
             }
-            c.text(&login.origins()[0], site, REGULAR, DEEP_BLUE, Align::Left);
+            c.text(self.app.login_origin().unwrap_or_default(), site, REGULAR, DEEP_BLUE, Align::Left);
+            self.hit(Action::OpenSite, site, "查看同站账号");
             note_y = y + LOGIN_ROW + if short { TINY } else { GAP };
         }
         c.text("备注", rect(x, note_y, w, KEY_LABEL_H), SMALL, MUTED, Align::Left);
@@ -230,6 +244,8 @@ impl View<'_> {
             ("没有搜索结果", "试试其他键名或备注。")
         } else if self.app.filter == Filter::Stars {
             ("还没有收藏", "点击条目上的星标，即可在这里快速找到它。")
+        } else if self.app.filter == Filter::Sites {
+            ("添加第一个网站账号", "填写登录网站、账号和密码，在这里按网站管理。")
         } else {
             ("这个分类还是空的", "新建条目时会自动选中当前分类。")
         };
@@ -241,6 +257,8 @@ impl View<'_> {
             self.button(Action::ClearSearch, r, "清空搜索", None, Style::Secondary);
         } else if self.app.filter == Filter::Stars {
             self.button(Action::Filter(Filter::All), r, "查看全部条目", None, Style::Secondary);
+        } else if self.app.filter == Filter::Sites {
+            self.button(Action::New, r, "添加网站", Some(Icon::Plus), Style::Primary);
         } else {
             self.button(Action::New, r, "新建条目", Some(Icon::Plus), Style::Primary);
         }
